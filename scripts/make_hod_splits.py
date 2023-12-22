@@ -35,7 +35,7 @@ parser.add_argument('--nbar', type=float, default=0.0001, help='number density o
 parser.add_argument('--abscatter', type=float, default=0.2, help='scatter of zheng_ab')
 parser.add_argument('--rewrite', type=int, default=0, help='rewrite files which already exist')
 #directory name
-parser.add_argument('--suffix', type=str, default="", help='suffix for parent folder with z and nnbar')
+parser.add_argument('--suffix', type=str, default="", help='suffix for parent folder with z and nbar')
 parser.add_argument('--suffix2', type=str, default="", help='suffix for subfolder with model name')
 args = parser.parse_args()
 

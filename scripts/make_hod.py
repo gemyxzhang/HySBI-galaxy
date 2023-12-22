@@ -1,24 +1,25 @@
 '''
 Generate galaxy catalog conditioned on number density with setup HOD
 '''
+import warnings
+warnings.filterwarnings("ignore", message="Some of the functionality*")
+warnings.filterwarnings("ignore", message="Most of the functionality*")
+warnings.filterwarnings("ignore", message="`astropy.cosmology.core.FLRW`*") 
 import os, sys 
 import numpy as np 
 import argparse, json
 #from pmesh.pm import ParticleMesh, RealField
 from nbodykit.lab import FFTPower, ProjectedFFTPower
-import matplotlib
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
 #
-sys.path.append('../../src/')
+sys.path.append('../src/hod/')
 import halos as Halos
 import galaxies as Galaxies
-import tools, hodtools
+import hodtools
 
 parser = argparse.ArgumentParser(description='Process some integers.')
 parser.add_argument('--model', type=str, help='HOD model name')
 parser.add_argument('--z', type=float, help='redshift')
-parser.add_argument('--finder', type=str, help='which halo finder')
+parser.add_argument('--finder', type=str, default='Rockstar', help='which halo finder')
 #default parameters
 parser.add_argument('--nc', type=int, default=256, help='size of grid for simulation')
 parser.add_argument('--id0', type=int, default=0, help='first quijote seed')
@@ -45,7 +46,7 @@ bs = 1000
 #pm = ParticleMesh(Nmesh=[args.nc, args.nc, args.nc], BoxSize=bs, dtype='f8')
 
 ##
-data_dir = f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z{int(zred*10):02d}-N{int(nbar/1e-4):04d}/'
+data_dir = f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z{int(zred*10):02d}-N{int(nbar/1e-4):04d}-{args.finder}/'
 if args.suffix != "": data_dir = data_dir[:-1] + '-%s/'%args.suffix
 os.makedirs(data_dir, exist_ok=True)
 
@@ -54,14 +55,14 @@ namescatter = ''
 if args.abscatter != 0.2: namescatter = '-abs%d'%(args.abscatter*10)
 if args.suffix2 != "": args.suffix2 =  "-" + args.suffix2
 data_dir = data_dir + f'{args.model}{namescatter}{args.suffix2}/'
-print(f"\nSave in data directory : {data_dir}\n")
+print(f"\nSave in data directory : {data_dir}\n", flush=True) 
 os.makedirs(data_dir, exist_ok=True)
 
 
 ##Loop!
 for i_lhc in range(args.id0, args.id1):
 
-    print('LHC %i' % i_lhc)
+    print('LHC %i' % i_lhc, flush=True)
     save_dir = data_dir + '%04d/'%i_lhc
     os.makedirs(save_dir, exist_ok=True)        
     with open(save_dir + 'args.json', 'w') as fp:
@@ -82,7 +83,7 @@ for i_lhc in range(args.id0, args.id1):
     
     halos = halos.sort('Mass', reverse=True)
     hmass = halos['Mass'].compute()
-    print("Halo read. Mass: ", hmass)
+    print("Halo read. Mass: ", hmass, flush=True)
     hsize = hmass.shape[0]
 
     #Setup HOD
@@ -96,7 +97,7 @@ for i_lhc in range(args.id0, args.id1):
     hodmodel, hod = None, None
     
     for i_hod in range(args.nhod): 
-        print('  HOD %i' % i_hod)
+        print('  HOD %i' % i_hod, flush=True)
         
         # sample HOD
         iseed = args.seed+i_hod
@@ -111,17 +112,17 @@ for i_lhc in range(args.id0, args.id1):
         
         #calculate some summary numbers on galaxy types
         #galsum = hodtools.galaxy_summary(hod, bs=bs, filename=save_dir+'gals_%i.json'%iseed)
-        #galsum = hodtools.galaxy_summary(hod, bs=bs, filename=None)
+        galsum = hodtools.galaxy_summary(hod, bs=bs, filename=None)
         #print(galsum)
         #ngals.append(galsum['number density'])
-        k, p = hodtools.get_power(hod, pm)
-        k, pmu, pell = hodtools.get_power_rsd(hod, pm, Nmu=12)
+        k, p = hodtools.get_power(hod, args.nc)
+        k_rsd, pmu, pell = hodtools.get_power_rsd(hod, args.nc, Nmu=12)
         
         ps.append(p)
         pmus.append(pmu)
         pells.append(pell)
-        #gals.append([galsum['total'], galsum['centrals'], galsum['satellites']])
-        #hods.append([theta_hod[key] for key in theta_hod.keys()])
+        gals.append([galsum['total'], galsum['centrals'], galsum['satellites']])
+        hods.append([theta_hod[key] for key in theta_hod.keys()])
 
         #diagnostics to check what halo fraction is used.
         #mlims = [10**(hods[-1][0] - j*hods[-1][1]) for j in range(3)]
@@ -131,13 +132,15 @@ for i_lhc in range(args.id0, args.id1):
 
         
     #
+    np.save(save_dir + "k", np.array(k))
+    np.save(save_dir + "k_rsd", np.array(k_rsd))
     np.save(save_dir + "power", np.array(ps).real)
     np.save(save_dir + "power_rsd", np.array(pmus).real)
     np.save(save_dir + "power_ell", np.array(pells).real)
+    np.save(save_dir + "hodp", np.array(hods)) 
+    np.save(save_dir + "gals", np.array(gals)) 
     
     '''
-    np.save(save_dir + "gals", np.array(gals))
-    np.save(save_dir + "hodp", np.array(hods)) 
     np.save(save_dir + "hfracs", np.array(hfracs)) 
     with open(save_dir + "gals.npy.meta", "w") as f:
         f.write( "\n".join(["Total", "Centrals", "Satellites"]))
