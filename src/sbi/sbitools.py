@@ -18,6 +18,22 @@ from wandb import Api
 
 api = Api()
 
+
+def set_seed(seed: int = 0) -> None:
+    '''
+    set seed so that results are fully reproducible 
+    '''
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed(seed)
+    
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False 
+    
+    os.environ["PYTHONHASHSEED"] = str(seed)
+    print(f"Random seed: {seed}") 
+    
+    
 class Objectify(object):
     def __init__(self, *initial_data, **kwargs):
         for dictionary in initial_data:
@@ -165,15 +181,16 @@ def standardize(data, secondary=None, log_transform=True, scaler=None):
             secondary = np.log10(secondary)
     if scaler is None: 
         scaler = StandardScaler()
-        data_s = scaler.fit_transform(data)
+        data = scaler.fit_transform(data)
     else: 
-        data_s = scaler.transform(data)
+        data = scaler.transform(data)
     if secondary is not None:
-        secondary_s = scaler.transform(secondary)
-        return data_s, secondary_s, scaler
+        secondary = scaler.transform(secondary)
+        data = data.reshape(shape)
+        return data, secondary, scaler
     
-    data_s = data.reshape(shape) # restore shape 
-    return data_s, scaler
+    data = data.reshape(shape) # restore shape 
+    return data, scaler
 
 
 ###
