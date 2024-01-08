@@ -50,8 +50,8 @@ def quijote_params():
     return params, cosmonames
 
 def hod_params(isim): 
-    keys = [r'$\logM_{\mathrm{min}}$', r'$\sigma_{\log M}$', r'$\log M_0$', r'$\log M_1$', r'$\alpha$', r'$A_{b0}$', r'$A_{b1}$', 
-            r'$\eta_{\mathrm{conc}}$', r'$\eta_{\text{cen}}$', r'$\eta_{\mathrm{sat}}$']
+    keys = [r'$\log M_{\mathrm{min}}$', r'$\sigma_{\log M}$', r'$\log M_0$', r'$\log M_1$', r'$\alpha$', r'$A_{b0}$',
+            r'$A_{b1}$',r'$\eta_{\mathrm{conc}}$', r'$\eta_{\text{cen}}$', r'$\eta_{\mathrm{sat}}$']
     hodp = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF/zheng07/' + f'{isim:04d}/hodp.npy') 
     
     return hodp, keys[:hodp.shape[-1]]
