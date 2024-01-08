@@ -206,12 +206,12 @@ def minmax(data, log_transform=True, scaler=None):
         data = np.log10(data)
     if scaler is None: 
         scaler = MinMaxScaler()
-        data_s = scaler.fit_transform(data)
+        data = scaler.fit_transform(data)
     else: 
-        data_s = scaler.transform(data)
+        data = scaler.transform(data)
         
-    data_s = data.reshape(shape) # restore shape 
-    return data_s, scaler
+    data = data.reshape(shape) # restore shape 
+    return data, scaler
 
 
 ###
