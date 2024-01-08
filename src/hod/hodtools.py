@@ -164,12 +164,12 @@ def get_power(f, pm, num=None, compensated=False):
     return k, p
 '''
 
-def get_power(hod, nmesh, num=None, compensated=False):
+def get_power(hod, nmesh, num=None, compensated=False, kmin=0.0, dk=None):
     
     if num is None: mesh = hod.to_mesh(Nmesh=[nmesh, nmesh, nmesh], dtype='f8', compensated=compensated)
     else: mesh = hod[:num].to_mesh(Nmesh=nmesh, dtype='f8', compensated=compensated)
 
-    ps = FFTPower(mesh, mode='1d').power.data 
+    ps = FFTPower(mesh, mode='1d', kmin=kmin, dk=dk).power.data 
     
     k, p = ps['k'], ps['power'].real
     return k, p
@@ -191,12 +191,12 @@ def get_power_rsdwedges(f, pm, num=None, compensated=False, los=[0, 0, 1]):
     return k, p
 '''
 
-def get_power_rsdwedges(hod, nmesh, num=None, compensated=False, los=[0, 0, 1]):
+def get_power_rsdwedges(hod, nmesh, num=None, compensated=False, los=[0, 0, 1], kmin=0.0, dk=None):
     hod['Position'] = hod['Position'] + hod['VelocityOffset']*los
     mesh = hod[:num].to_mesh(Nmesh=nmesh, dtype='f8', compensated=compensated)
     
-    if num is None: ps = FFTPower(mesh, mode='2d', Nmu=10).power.data
-    else: ps = FFTPower(mesh, mode='2d', Nmesh=nmesh, Nmu=10).power.data
+    if num is None: ps = FFTPower(mesh, mode='2d', Nmu=10, kmin=kmin, dk=dk).power.data
+    else: ps = FFTPower(mesh, mode='2d', Nmesh=nmesh, Nmu=10, kmin=kmin, dk=dk).power.data
 
     k, p = ps['k'], ps['power'].real[:, 5:]
     hod['Position'] = hod['Position'] - hod['VelocityOffset']*los
