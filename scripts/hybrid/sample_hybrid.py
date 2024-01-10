@@ -1,0 +1,315 @@
+import numpy as np
+import os, sys, time
+
+sys.path.append('../../src/sbi/')
+import sbitools
+import loader_hybrid, loader_pk
+
+sys.path.append('../../src/')
+from utils import BoltzNet
+import pt 
+
+from scipy.interpolate import InterpolatedUnivariateSpline
+import argparse
+import emcee
+import pocomc as pc
+import torch
+from torch.distributions import Normal
+
+# for diagnostics 
+import arviz as az 
+
+
+parser = argparse.ArgumentParser(description='Arguments for simulations to run')
+parser.add_argument('--isim', type=int, help='Simulation number to run')
+parser.add_argument('--ihod', type=int, default=0, help='hod number for simulation to run')
+parser.add_argument('--npos', type=int, default=10, help='number of posterior')
+parser.add_argument('--sampler', default='emcee') 
+parser.add_argument('--testsims', default=False, action='store_true')
+parser.add_argument('--no-testsims', dest='testsims', action='store_false')
+parser.add_argument('--cfgfolder', type=str, help='folder of the sweep')
+parser.add_argument('--subdata', default=False, action='store_true')
+parser.add_argument('--no-subdata', dest='subdata', action='store_false')
+parser.add_argument('--varycov', default=False, action='store_true')
+parser.add_argument('--no-varycov', dest='varycov', action='store_false')
+parser.add_argument('--dk', type=int, default=1)
+args = parser.parse_args()
+print()
+
+device = 'cuda' if torch.cuda.is_available() else 'cpu'
+nposterior = args.npos
+ihod = args.ihod 
+
+
+# Setup paths
+base_path = "/n/home02/gemzhang/repos/HySBI-galaxy/networks/hybrid/"
+cfg_path = f"{base_path}/{args.cfgfolder}/"
+if not os.path.isdir(cfg_path):
+    print(f'Configuration folder does not exist at path {cfg_path}.\nCheck cfgfolder argument')
+    sys.exit()
+
+# if still running
+if args.subdata:
+    save_path = cfg_path.replace('networks/hybrid/', 'samples/hybrid2_sub/') 
+else:
+    if args.dk == 1: save_path = cfg_path.replace('networks/hybrid/', 'samples/hybrid2/') 
+    else:
+        save_path = cfg_path.replace('networks/hybrid/', f'samples/hybrid2_dk{args.dk:n}/') 
+
+save_path += f'ens{nposterior}/{args.sampler}/'
+if args.varycov:
+    save_path = save_path[:-1] + '_varycov/'
+    
+path_models = base_path.replace('hybrid/', 'emulators/bs40_nhid1000/')
+k_emulator = np.load(path_models + 'k_emulators.npy')
+
+# get sweepdict and data
+print("\nloading sweep")
+sweepdict = sbitools.setup_sweepdict(cfg_path)
+cfg = sweepdict['cfg']
+
+# load PT object
+pt_obj = pt.pt(cfg.kmin, 0.2)
+# load NN models
+models = [] 
+# load trained emulators for each of the 8 terms 
+for i in range(8): 
+    m = BoltzNet(None, d_in=5, d_out=len(k_emulator), nhidden=1000, log_it=False).to(device) 
+    m.load_model(path_models + f'term{i}')
+    models.append(m) 
+    
+    
+## Parse arguments
+if args.testsims:
+    testidx = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/test-N2000-f0.25-S0.npy')
+    pt_inds = pt_obj.valid_indices()
+    testidx = list(set(testidx).intersection(set(pt_inds)))
+    isim = testidx[args.isim]
+else:
+    isim = args.isim
+    
+# set up save dir 
+print(f"Sample for LH {isim} hod {ihod}")
+os.makedirs(save_path, exist_ok=True)
+print("samples will be saved at : ", save_path)
+'''
+if os.path.isfile(f"{save_path}LH{isim}hod{ihod}.npy"):
+    print(f"Already sampled. File {save_path}LH{isim}hod{ihod}.npy already exists. Exiting.")
+    sys.exit()
+'''
+
+################################################
+# load and process data
+
+# setup large scale data
+print("\nSetting up large scale data")
+pk = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{isim:04d}/power.npy')[ihod] 
+k =  np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/0000/k.npy')
+nkmodes = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/nmodes_quijote.npy')
+idx = (k > cfg.kmin) & (k < cfg.ksplit)
+klarge, pk_large_data, nkmodes_large = k[idx], pk[idx], nkmodes[idx]
+#loader_pk.lh_features(dotdict({'kmin':  cfg.kmin, 'kmax': cfg.ksplit, 'offset_amp': None}))
+
+# get estimated cov matrix for large scale likelihood 
+k_cov, cov = pt_obj.get_cov(isim, data_obs={'p_obs': pk, 'k_obs': k, 'nkmodes': nkmodes}, sampler='emcee', 
+                            nwalkers=15, ndim=7, nsteps=20000, thin=5, burn_in=1000)
+cov = cov[(k_cov > cfg.kmin) & (k_cov < cfg.ksplit)]
+'''
+if args.varycov:
+    params = sbitools.quijote_params()[0]
+    cp = params[isim]
+    cov = pt_covariance.get_cov(cp)[1][1:klarge.size+1]
+else:
+    cov = np.load(f'{data_path}/cov_disconnected_cs1_quijote.npy')[1:klarge.size+1, 1]
+#cov = np.load(f'{data_path}/cov_disconnected_cs1_quijote.npy')[1:klarge.size+1, 1] #1st row is k=0
+'''
+
+# setup conditioning for small scale sbi
+kcond, pk_cond, _ = loader_hybrid.pkcond(cfg)
+pk_cond = pk_cond[isim][ihod]
+
+# setup small scales
+print("\nSetting up small scale data")
+if args.subdata:
+    ksmall, pk_small, _ = loader_hybrid.lh_features(cfg)
+    pk_small = pk_small[isim][ihod]
+else:
+    #ksmall, pk_small, _ = loader_pk.lh_features(cfg, dk=args.dk)
+    ktemp, pk_small, _ = loader_pk.lh_features(cfg, dk=args.dk)
+    pk_small = pk_small[isim][ihod]
+    pk_fn = InterpolatedUnivariateSpline(ktemp, pk_small) 
+    ksmall, _, _ = loader_hybrid.lh_features(cfg)
+    idx = (ksmall > cfg.ksplit) & (ksmall < cfg.kmax)
+    ksmall= ksmall[idx]
+    pk_small = pk_fn(ksmall)
+
+if sweepdict['scaler'] is not None:
+    pk_small_data = sbitools.standardize(pk_small.reshape(1, -1).copy(), scaler=sweepdict['scaler'], log_transform=cfg.logit)[0]
+    pk_small_data = pk_small_data[0] #remove batch dimension
+
+    
+# hod params for sbi 
+_,hod_params = loader_hybrid.hod_params(cfg)
+lh_params = sbitools.quijote_params()[0]
+lh_params = np.repeat(lh_params, len(hod_params[0]), axis=0)
+lhhod_params = np.hstack((lh_params, hod_params.reshape(-1, hod_params.shape[-1])))
+prior = sbitools.sbi_prior(lhhod_params, offset=0., round=False)
+
+################################################
+
+# get log prob
+sweepid = sweepdict['sweepid']    
+posteriors = []
+for j in range(nposterior):
+    name = sweepdict['names'][j]
+    model_path = f"{cfg.analysis_path}/{sweepid}/{name}/"
+    posteriors.append(sbitools.load_posterior(model_path))
+
+
+def log_prob_small(theta, data):
+    batch = theta.shape[0]
+    theta = torch.from_numpy(theta.astype(np.float32))
+    data = torch.from_numpy(np.array([data]*batch).astype(np.float32).reshape(batch, data.shape[-1]))
+    weights = 1/nposterior
+    logweights = np.log(weights)
+    lks = np.stack([logweights + p.potential_fn.likelihood_estimator.log_prob(data, theta).detach() for p in posteriors], axis=0)
+    lk = torch.logsumexp(torch.from_numpy(lks), dim=0).detach().numpy()
+    return lk
+
+
+def log_prob_large_vec(theta, k_obs, p_obs, cov):
+    '''
+    large scale PT likelihood including prior on bias and cosmo params 
+    '''
+    if (np.shape(theta)[-1] != 12): 
+        print('Not enough parameters in theta.')
+        raise ValueError
+        
+    cosmop, biasp = theta[:, :5], theta[:, 5:]
+    cosmop = torch.from_numpy(cosmop.astype(np.float32)).to(device)
+  
+    terms = [] 
+    for m in models: 
+        m_fn = m.interp(cosmop)
+        terms.append(np.array([f(k_obs) for f in m_fn])) 
+        #terms.append(m.predict(cosmop)[:, (k_emulator > 0.007)&(k_emulator < 0.15)]) 
+
+    #p_pred = compute_pk_new(biasp, k, terms)
+    p_pred = pt.compute_pk(biasp, k_obs, terms)
+
+    lp = -0.5*np.sum((p_pred - p_obs)**2/cov, axis=-1)
+        
+    if np.isnan(lp).sum():
+        raise ValueError("log prob is NaN")
+    return lp
+
+
+def log_prior(theta):
+    cphodp, biasp = theta[:, :-7], theta[:, -7:]
+    lpr = prior.log_prob(torch.from_numpy(cphodp.astype(np.float32))).detach().numpy()
+    lpr += pt.bias_prior(biasp.T)
+    
+    return lpr 
+    
+    
+def log_like(theta, params_large, params_small): 
+    cphodp, biasp = theta[:, :-7], theta[:, -7:]
+    cp, hodp = cphodp[:, :5], cphodp[:, 5:]
+    
+    data_large, kdata, cov = params_large
+    data_small, pk_cond = params_small
+    conditioning = np.repeat(pk_cond.reshape(1, -1), cphodp.shape[0], axis=0).astype(np.float32)
+    cp_cond = np.concatenate([cphodp, conditioning], axis=-1)
+
+    # get likelihoods
+    lk_large = log_prob_large_vec(np.concatenate([cp, biasp], axis=-1), data_large, kdata, cov)
+    lk_small = log_prob_small(cp_cond, data_small)
+    
+    lp = lk_large + lk_small
+    return lp
+    
+
+def log_prob(theta, params_large, params_small):
+    cphodp, biasp = theta[:, :-7], theta[:, -7:]
+    cp, hodp = cphodp[:, :5], cphodp[:, 5:]
+    
+    data_large, kdata, cov = params_large
+    data_small, pk_cond = params_small
+    conditioning = np.repeat(pk_cond.reshape(1, -1), cphodp.shape[0], axis=0).astype(np.float32)
+    cp_cond = np.concatenate([cphodp, conditioning], axis=-1)
+
+    # get likelihoods
+    lk_large = log_prob_large_vec(np.concatenate([cp, biasp], axis=-1), data_large, kdata, cov)
+    lk_small = log_prob_small(cp_cond, data_small)
+    # priors
+    lpr = prior.log_prob(torch.from_numpy(cphodp.astype(np.float32))).detach().numpy()
+    lpr += pt.bias_prior(biasp.T)
+    # total log prob
+    lp = lk_large + lk_small + lpr
+    return lp
+
+
+print("shape large, small, cond : ", pk_large_data.shape, pk_small_data.shape, pk_cond.shape)
+params_large = [pk_large_data, klarge, cov]
+params_small = [pk_small_data, pk_cond]
+# Initialize and sample
+np.random.seed(42)
+
+
+# Run it for emcee
+if args.sampler == 'emcee': 
+    nsteps, nwalkers, ndim = 25000, 34, 5+5+7
+    burn_in, thin = nsteps//10, 10
+
+    cp0 = np.stack([prior.sample() for i in range(nwalkers)])
+    bias0 = pt.bias_prior_sample(nwalkers)
+    theta0 = np.concatenate([cp0, bias0], axis=-1)
+    print("initial sample shape : ", theta0.shape)
+    print(f"Log prob at initialization : ", log_prob(theta0, params_large, params_small))
+
+
+    print('emcee it')
+    sampler = emcee.EnsembleSampler(nwalkers, ndim, log_prob, vectorize=True, args=(params_large, params_small))
+    start = time.time()
+    sampler.run_mcmc(theta0, nsteps + burn_in, progress=True)
+    print("Time taken : ", time.time()-start)
+    samples = sampler.get_chain(flat=False, discard=burn_in, thin=thin)
+    probs = sampler.get_log_prob(flat=False, discard=burn_in, thin=thin)
+    
+    infdata = az.convert_to_inference_data(np.swapaxes(samples, 0, 1))
+    print(az.summary(infdata))
+    
+    #np.save(f"{save_path}/temp", samples)
+    #np.save(f"{save_path}/temp_prob", probs) 
+    
+elif args.sampler == 'pocomc': 
+    nwalkers, ndim = 1000, 5+5+7
+    
+    cp0 = np.stack([prior.sample() for i in range(nwalkers)])
+    bias0 = pt.bias_prior_sample(nwalkers)
+    theta0 = np.concatenate([cp0, bias0], axis=-1)
+    print("initial sample shape : ", theta0.shape)
+    print(f"Log prob at initialization : ", log_prob(theta0, params_large, params_small)[:10])
+
+    sampler_pc = pc.Sampler(nwalkers,
+                     ndim,
+                     log_likelihood=log_like,
+                     log_prior=log_prior,
+                     bounds=np.array([np.concatenate((lhhod_params.min(0), [1], 6*[None])), 
+                                      np.concatenate((lhhod_params.max(0), [4], 6*[None]))], dtype=float).T,
+                     log_likelihood_args=[params_large, params_small],
+                    )
+
+    start = time.time()
+    sampler_pc.run(theta0)
+    print("Time taken : ", time.time()-start)
+    
+    samples = sampler.results['samples'] 
+    probs = log_prob(samples, params_large, params_small) 
+    
+
+    #np.save(f"{save_path}/temp_pc", samples)
+    #np.save(f"{save_path}/temp_prob_pc", probs)    
+
+np.save(f"{save_path}LH{isim}hod{ihod}", samples)
+np.save(f"{save_path}/LH{isim}hod{ihod}_prob", probs)
