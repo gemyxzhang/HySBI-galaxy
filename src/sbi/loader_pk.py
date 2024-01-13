@@ -56,13 +56,15 @@ def process_pk(args, k, pk, verbose=True):
 
 
 def lh_features(args, verbose=True, dk=1):
-    #if dk != 1: #factor which with bin-width for 1Gpc/h is multiplied, default is 1
-    #    pk = np.load(f"/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001/power-dk{dk}.npy")
-    #else:
+    if dk != 1: #factor which with bin-width for 1Gpc/h is multiplied, default is 1
+        pk = np.array([np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07-dk{dk:n}/' + f'{i:04d}/power.npy') for i in range(2000)])
+        k = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07-dk{dk:n}/0000/k.npy')
+    else:
         #pk = np.load('/mnt/ceph/users/cmodi/Quijote/latin_hypercube_HR/matter/N0256/pk.npy')
-    pk = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF/zheng07/' + f'{i:04d}/power.npy') for i in range(2000)])
-    k = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF/zheng07/0000/k.npy')
-    print("Loaded power spectrum data with shape : ", pk.shape)
+        pk = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{i:04d}/power.npy') for i in range(2000)])
+        k = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/0000/k.npy')
+   
+    if verbose: print("Loaded power spectrum data with shape : ", pk.shape)
 
     return process_pk(args, k, pk, verbose)    
 
@@ -77,7 +79,7 @@ def cosmolh_params():
 
 def hod_params():
     
-    hodps = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF/zheng07/' + f'{i:04d}/hodp.npy') for i in range(2000)])
+    hodps = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{i:04d}/hodp.npy') for i in range(2000)])
     
     return hodps 
 

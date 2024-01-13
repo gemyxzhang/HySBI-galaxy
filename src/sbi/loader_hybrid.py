@@ -71,8 +71,8 @@ def process_pk(args, k, pk, verbose=True):
 
 def _parse_pk_args(args):
     
-    pk = np.array([np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-splits{args.splits}/zheng07/' + f'{i:04d}/power.npy') for i in range(2000)])
-    k = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-splits2/zheng07/0000/k.npy')
+    pk = np.array([np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-splits{args.splits}-compensated/zheng07/' + f'{i:04d}/power.npy') for i in range(2000)])
+    k = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-splits{args.splits}-compensated/zheng07/0000/k.npy')
     
     return k, pk
 
@@ -98,8 +98,8 @@ def lh_features(args, seed=99, verbose=True):
             pk = np.array(pk2)
             
     elif args.splits == 1:
-        pk = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF/zheng07/' + f'{i:04d}/power.npy') for i in range(2000)])
-        k = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF/zheng07/0000/k.npy')
+        pk = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{i:04d}/power.npy') for i in range(2000)])
+        k = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/0000/k.npy')
         
     print("Loaded power spectrum data with shape : ", pk.shape)
     small_args = {'kmin': args.ksplit, 'kmax': args.kmax, 'offset_amp': args.offset_amp}
@@ -107,12 +107,16 @@ def lh_features(args, seed=99, verbose=True):
     return process_pk(small_args, k, pk, verbose)
 
 
-def pkcond(args, verbose=True):
-    pk = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF/zheng07/' + f'{i:04d}/power.npy') for i in range(2000)])
-    #pk = pk.reshape((-1, pk.shape[-1])) 
-    print("Loaded power spectrum conditioning data with shape : ", pk.shape)
-    k = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF/zheng07/0000/k.npy')
+def pkcond(args, verbose=True, dk=1):
+    if dk != 1: #factor which with bin-width for 1Gpc/h is multiplied, default is 1
+        pk = np.array([np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07-dk{args.dk}/' + f'{i:04d}/power.npy') for i in range(2000)])
+        k = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07-dk{args.dk}/0000/k.npy')
+    else: 
+        pk = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{i:04d}/power.npy') for i in range(2000)])
+        #pk = pk.reshape((-1, pk.shape[-1])) 
+        k = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/0000/k.npy')
 
+    print("Loaded power spectrum conditioning data with shape : ", pk.shape)
     large_args = {'kmax': args.ksplit, 'kmin': args.kmin, 'offset_amp': args.offset_amp}
     large_args = sbitools.Objectify(large_args)
     
@@ -140,9 +144,9 @@ def cosmolh_params():
 
 def hod_params(args):
     if  (args.splits == 1): 
-        hodps = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF/zheng07/' + f'{i:04d}/hodp.npy') for i in range(2000)])
+        hodps = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{i:04d}/hodp.npy') for i in range(2000)])
     else: 
-        hodps = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-splits{}/zheng07/'.format(args.splits) + f'{i:04d}/hodp.npy') for i in range(2000)])
+        hodps = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-splits{}-compensated/zheng07/'.format(args.splits) + f'{i:04d}/hodp.npy') for i in range(2000)])
     
     nhodp = hodps.shape[-1]
     #hodps_scaled = sbitools.minmax(hodps.reshape(-1, nhodp), log_transform=False)[0]  # shape (#cosmo x nhod, #hod params) 

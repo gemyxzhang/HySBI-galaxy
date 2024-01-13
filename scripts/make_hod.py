@@ -16,10 +16,12 @@ import halos as Halos
 import galaxies as Galaxies
 import hodtools
 
-parser = argparse.ArgumentParser(description='Process some integers.')
+parser = argparse.ArgumentParser(description='Process arguments for hod.')
 parser.add_argument('--model', type=str, help='HOD model name')
 parser.add_argument('--z', type=float, help='redshift')
 parser.add_argument('--finder', type=str, default='Rockstar', help='which halo finder')
+parser.add_argument('--compensate', default=False, action='store_true')
+parser.add_argument('--dk', type=float, default=1, help='dk factor to multiply to the fundamental freq of 1 Gpc/h box')
 #default parameters
 parser.add_argument('--nc', type=int, default=256, help='size of grid for simulation')
 parser.add_argument('--id0', type=int, default=0, help='first quijote seed')
@@ -43,10 +45,12 @@ m_hod = args.model
 zred = args.z
 nbar = args.nbar
 bs = 1000
+dk = 2*np.pi/bs*args.dk
 #pm = ParticleMesh(Nmesh=[args.nc, args.nc, args.nc], BoxSize=bs, dtype='f8')
 
 ##
 data_dir = f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z{int(zred*10):02d}-N{int(nbar/1e-4):04d}-{args.finder}/'
+if args.compensate: data_dir = data_dir[:-1] + '-compensated/' 
 if args.suffix != "": data_dir = data_dir[:-1] + '-%s/'%args.suffix
 os.makedirs(data_dir, exist_ok=True)
 
@@ -54,7 +58,7 @@ os.makedirs(data_dir, exist_ok=True)
 namescatter = ''
 if args.abscatter != 0.2: namescatter = '-abs%d'%(args.abscatter*10)
 if args.suffix2 != "": args.suffix2 =  "-" + args.suffix2
-data_dir = data_dir + f'{args.model}{namescatter}{args.suffix2}/'
+data_dir = data_dir + f'{args.model}{namescatter}{args.suffix2}-dk{args.dk:n}/'
 print(f"\nSave in data directory : {data_dir}\n", flush=True) 
 os.makedirs(data_dir, exist_ok=True)
 
@@ -115,8 +119,8 @@ for i_lhc in range(args.id0, args.id1):
         galsum = hodtools.galaxy_summary(hod, bs=bs, filename=None)
         #print(galsum)
         #ngals.append(galsum['number density'])
-        k, p = hodtools.get_power(hod, args.nc)
-        k_rsd, pmu, pell = hodtools.get_power_rsd(hod, args.nc, Nmu=12)
+        k, p = hodtools.get_power(hod, args.nc, compensated=args.compensate, dk=dk)
+        k_rsd, pmu, pell = hodtools.get_power_rsd(hod, args.nc, Nmu=12, compensated=args.compensate, dk=dk)
         
         ps.append(p)
         pmus.append(pmu)

@@ -21,6 +21,7 @@ parser = argparse.ArgumentParser(description='Process some integers.')
 parser.add_argument('--model', type=str, help='HOD model name')
 parser.add_argument('--z', type=float, help='redshift')
 parser.add_argument('--finder', type=str, default='Rockstar', help='which halo finder')
+parser.add_argument('--compensate', default=False, action='store_true')
 #default parameters
 parser.add_argument('--nc', type=int, default=256, help='size of grid for simulation')
 parser.add_argument('--id0', type=int, default=0, help='first quijote seed')
@@ -50,6 +51,7 @@ bs_sub = bs/args.nsplits
 
 ##
 data_dir = f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z{int(zred*10):02d}-N{int(nbar/1e-4):04d}-{args.finder}-splits{args.nsplits}/'
+if args.compensate: data_dir = data_dir[:-1] + '-compensated/'
 if args.suffix != "": data_dir = data_dir[:-1] + '-%s/'%args.suffix
 os.makedirs(data_dir, exist_ok=True)
 
@@ -115,13 +117,13 @@ for i_lhc in range(args.id0, args.id1):
         p, pmu, pell, gals_sub = [], [], [], [] 
         for i in range(args.nsplits**3): 
             # select each sub volume 
-            ii, ij, ik = i//4, i%4//2, i%2
+            ii, ij, ik = i//args.nsplits**2, i%args.nsplits**2//args.nsplits, i%args.nsplits
             hod_sub = hod[(hod['Position'][:,0]<(ii+1)*bs_sub)&(ii*bs_sub<hod['Position'][:,0])&(hod['Position'][:,1]<(ij+1)*bs_sub)&(ij*bs_sub<hod['Position'][:,1])&(hod['Position'][:,2]<(ik+1)*bs_sub)&(ik*bs_sub<hod['Position'][:,2])]
             hod_sub['Position'] = hod_sub['Position'] % bs_sub
             hod_sub.attrs['BoxSize'] = bs_sub
 
-            k, p_sub = hodtools.get_power(hod_sub, args.nc)
-            k_rsd, pmu_sub, pell_sub = hodtools.get_power_rsd(hod_sub, args.nc, Nmu=12)
+            k, p_sub = hodtools.get_power(hod_sub, args.nc, compensated=args.compensate)
+            k_rsd, pmu_sub, pell_sub = hodtools.get_power_rsd(hod_sub, args.nc, Nmu=12, compensated=args.compensate)
             galsum = hodtools.galaxy_summary(hod_sub, bs=bs_sub, filename=None)
         
             p.append(p_sub) 
