@@ -4,8 +4,6 @@ import pickle
 
 #####
 def k_cuts(args, pk, k, verbose=True):
-    #if k is None:
-    #    k = np.load('/mnt/ceph/users/cmodi/contrastive/data/k-256.npy')
     ikmin = np.where(k>args.kmin)[0][0]
     ikmax = np.where(k>args.kmax)[0][0]
     pk = pk[..., ikmin:ikmax]
@@ -33,41 +31,13 @@ def add_offset(args, pk, seed=None, verbose=True):
 
 def process_pk(args, k, pk, verbose=True):
     #Offset here
-    # pk, offset = add_offset(args, pk, verbose=verbose)
-    offset = None
+    pk, offset = add_offset(args, pk, verbose=verbose)
+    #offset = None
     #k cut
     k, pk = k_cuts(args, pk, k, verbose=verbose)
 
     return k, pk, offset
 
-
-# def _parse_pk_args(args):
-#     try:
-#         if args.dk != 1: #factor which with bin-width for 1Gpc/h is multiplied, default is 1
-#             pk = np.load(f"/mnt/ceph/users/cmodi/Quijote/latin_hypercube_HR/matter/N0256/power_split{args.splits}-dk{args.dk}.npy")
-#             k = np.load(f"/mnt/ceph/users/cmodi/Quijote/latin_hypercube_HR/matter/N0256/k_split{args.splits}-dk{args.dk}.npy")
-#         else:
-#             if args.sym:
-#                 pk = np.load(f"/mnt/ceph/users/cmodi/Quijote/latin_hypercube_HR/matter/N0256/power_split{args.splits}-sym.npy")
-#                 k = np.load(f"/mnt/ceph/users/cmodi/Quijote/latin_hypercube_HR/matter/N0256/k_split{args.splits}-sym.npy")
-#             else:
-#                 pk = np.load(f"/mnt/ceph/users/cmodi/Quijote/latin_hypercube_HR/matter/N0256/power_split{args.splits}.npy")
-#                 k = np.load(f"/mnt/ceph/users/cmodi/Quijote/latin_hypercube_HR/matter/N0256/k_split{args.splits}.npy")
-#     except Exception as e:
-#         print("Exception in _parse_pk_args: ", e)
-#         try:
-#             if args.sym:
-#                 pk = np.load(f"/mnt/ceph/users/cmodi/Quijote/latin_hypercube_HR/matter/N0256/power_split{args.splits}-sym.npy")
-#                 k = np.load(f"/mnt/ceph/users/cmodi/Quijote/latin_hypercube_HR/matter/N0256/k_split{args.splits}-sym.npy")
-#             else:
-#                 pk = np.load(f"/mnt/ceph/users/cmodi/Quijote/latin_hypercube_HR/matter/N0256/power_split{args.splits}.npy")
-#                 k = np.load(f"/mnt/ceph/users/cmodi/Quijote/latin_hypercube_HR/matter/N0256/k_split{args.splits}.npy")
-#         except Exception as e:
-#             print("Exception in _parse_pk_args: ", e)
-#             pk = np.load(f"/mnt/ceph/users/cmodi/Quijote/latin_hypercube_HR/matter/N0256/power_split{args.splits}.npy")
-#             k = np.load(f"/mnt/ceph/users/cmodi/Quijote/latin_hypercube_HR/matter/N0256/k_split{args.splits}.npy")
-            
-#     return k, pk
 
 def _parse_pk_args(args):
     
@@ -78,6 +48,9 @@ def _parse_pk_args(args):
 
 
 def lh_features(args, seed=99, verbose=True):
+    '''
+    Load pk between ksplit and kmax (small scales) from subvol data if args.splits > 1 
+    '''
     if args.splits > 1:
         k, pk = _parse_pk_args(args)        
         if args.nsubs == 1:
@@ -85,10 +58,10 @@ def lh_features(args, seed=99, verbose=True):
         else:
             np.random.seed(seed)
             pk2 = []
-            for i in range(pk.shape[0]): # iterate over all pks  
+            for i in range(pk.shape[0]): # iterate over all sims  
                 pk2j = [] 
-                for j in range(pk.shape[1]): 
-                    idx = np.random.choice(np.arange(args.splits**3), args.nsubs, replace=False)
+                for j in range(pk.shape[1]): # iterate over all hods 
+                    idx = np.random.choice(np.arange(args.splits**3), args.nsubs, replace=False)  # randomly pick nsub subvols 
                     if args.meanf : #take mean of all sub-boxes
                         pk2j.append(np.expand_dims(pk[i][j][idx].mean(axis=0), axis=0))
                     else: 
@@ -108,6 +81,10 @@ def lh_features(args, seed=99, verbose=True):
 
 
 def pkcond(args, verbose=True, dk=1):
+    '''
+    loading full-sim pk info between kmin and ksplit (large scale) as conditioning of sbi 
+    '''
+    
     if dk != 1: #factor which with bin-width for 1Gpc/h is multiplied, default is 1
         pk = np.array([np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07-dk{args.dk}/' + f'{i:04d}/power.npy') for i in range(2000)])
         k = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07-dk{args.dk}/0000/k.npy')
@@ -120,6 +97,7 @@ def pkcond(args, verbose=True, dk=1):
     large_args = {'kmax': args.ksplit, 'kmin': args.kmin, 'offset_amp': args.offset_amp}
     large_args = sbitools.Objectify(large_args)
     
+    # to standardize the loaded pk with standard scaler
     if args.standardize_cond:
         fname = "scaler_cond.pkl"
         try:
@@ -148,7 +126,7 @@ def hod_params(args):
     else: 
         hodps = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-splits{}-compensated/zheng07/'.format(args.splits) + f'{i:04d}/hodp.npy') for i in range(2000)])
     
-    nhodp = hodps.shape[-1]
+    #nhodp = hodps.shape[-1]
     #hodps_scaled = sbitools.minmax(hodps.reshape(-1, nhodp), log_transform=False)[0]  # shape (#cosmo x nhod, #hod params) 
     hodps_scaled = sbitools.minmax(hodps, log_transform=False)[0]  # shape (#cosmo, nhod, #hod params) 
     
@@ -166,22 +144,23 @@ def loader(args, return_k=False):
     nsubs = args.nsubs
     if  (args.splits == 1) or args.meanf: nsubs = 1
         
+    # load small-scale data (from subvol if more than 1 split) 
     k, features, offset = lh_features(args) # if args.meanf: gets mean over all subboxes 
                                     # features shape: (#cosmo, nhod, 1, #kbin) if args.meanf else (#cosmo, nhod, #subvol, #kbin)
+    # load large-scale data for sbi conditioning (from full-sim) 
     k_cond, conditioning, _ = pkcond(args)  # conditioning shape: (#cosmo, nhod, #kbin) 
-    params = cosmolh_params()
+    params = cosmolh_params()  # cosmo params 
     
     ## add hod params 
     _, hodps = hod_params(args) # shape (#cosmo, nhod, #hod params) 
-    hodps = np.tile(hodps[:,:,None,:], (1,1,nsubs,1))
-    #hodps = np.repeat(hodps, nsubs, axis=0)
+    hodps = np.tile(hodps[:,:,None,:], (1,1,nsubs,1))  # repeat hodps for each subvol 
     
-    params = np.repeat(params, np.prod(features.shape[1:3]), axis=0).reshape(list(features.shape[:3]) + [-1])
-    #conditioning = np.repeat(conditioning, nsubs, axis=0)
-    conditioning = np.tile(conditioning[:,:,None,:], (1,1,nsubs,1)) 
+    # repeat cosmo params nhod*#subvol times 
+    params = np.repeat(params, np.prod(features.shape[1:3]), axis=0).reshape(list(features.shape[:3]) + [-1]) 
+    conditioning = np.tile(conditioning[:,:,None,:], (1,1,nsubs,1))  # repeat conditioning pk for each subvol 
     
+    # params to condition the features in sbi 
     params = np.concatenate([params, hodps, conditioning], axis=-1)
-    #features = features.reshape(np.prod(features.shape[:-1]), features.shape[-1]) 
     
     if offset is not None:
         print("offset shape: ", offset.shape)
