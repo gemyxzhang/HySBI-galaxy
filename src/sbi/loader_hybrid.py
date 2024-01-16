@@ -73,6 +73,7 @@ def lh_features(args, seed=99, verbose=True):
     elif args.splits == 1:
         pk = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{i:04d}/power.npy') for i in range(2000)])
         k = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/0000/k.npy')
+        pk = np.expand_dims(pk, axis=2) 
         
     print("Loaded power spectrum data with shape : ", pk.shape)
     small_args = {'kmin': args.ksplit, 'kmax': args.kmax, 'offset_amp': args.offset_amp}
