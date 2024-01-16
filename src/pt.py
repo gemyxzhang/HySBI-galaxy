@@ -217,7 +217,7 @@ class pt:
         return np.arange(len(self.grid))[np.sum(np.isnan(self.grid), axis=(1,2)) == 0]
         
         
-    def estimate_bias(self, isim, data_obs, sampler='emcee', **sampler_kwargs): 
+    def estimate_bias(self, isim, data_obs, sampler='emcee', verbose=True, **sampler_kwargs): 
         if sampler not in ['emcee']: #, 'pocomc']:
             print(f'{sampler} sampler not supported.')
             raise NotImplementedError 
@@ -225,7 +225,7 @@ class pt:
         if not all(x in data_obs for x in ['p_obs', 'k_obs', 'nkmodes']): 
             raise ValueError('please provide data_obs including p_obs, k_obs, nkmodes')
             
-        print(f'Estimating biases for cosmo {isim}...')
+        if verbose: print(f'Estimating biases for cosmo {isim}...')
         
         p_obs, k_obs, nkmodes = data_obs['p_obs'], data_obs['k_obs'], data_obs['nkmodes']
         
@@ -247,22 +247,23 @@ class pt:
             
             start = time.time()
             sampler_bias.run_mcmc(theta0, nsteps + burn_in, progress=True)
-            print("Time taken : ", time.time()-start)
+            if verbose: print("Time taken : ", time.time()-start)
             chains = sampler_bias.get_chain(flat=False, discard=burn_in, thin=thin)
             
             samples_bias = chains.reshape((-1, chains.shape[-1]))
             
             inferencedata = az.from_emcee(sampler_bias)
             
-            print('emcee sampler summary: ')
-            print(az.summary(inferencedata))
+            if verbose: 
+                print('emcee sampler summary: ')
+                print(az.summary(inferencedata))
         #elif self.sampler == 'pocomc': 
             
 
         return samples_bias
             
             
-    def get_cov(self, isim, b_estimate=None, n_avg=500, data_obs=None, sampler=None, **sampler_kwargs): 
+    def get_cov(self, isim, b_estimate=None, n_avg=500, data_obs=None, sampler=None, verbose=True, **sampler_kwargs): 
         if b_estimate is None: 
             if data_obs is None: 
                 raise ValueError('please provide data_obs including p_obs, k_obs, nkmodes')
@@ -279,7 +280,7 @@ class pt:
         p_term = self.grid[isim]
         
         if b_estimate is None: 
-            print(f'Averaging over {n_avg} bias samples to estimate bias parameters...') 
+            if verbose: print(f'Averaging over {n_avg} bias samples to estimate bias parameters...') 
             b_samples = self.estimate_bias(isim, data_obs, sampler, **sampler_kwargs)
             b_estimate = np.mean(b_samples[np.random.choice(range(len(b_samples)), n_avg)], axis=0)
             
