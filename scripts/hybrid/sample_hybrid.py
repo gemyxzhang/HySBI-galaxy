@@ -222,7 +222,7 @@ def log_like(theta, params_large, params_small):
     cp_cond = np.concatenate([cphodp, conditioning], axis=-1)
 
     # get likelihoods
-    lk_large = log_prob_large_vec(np.concatenate([cp, biasp], axis=-1), data_large, kdata, cov)
+    lk_large = log_prob_large_vec(np.concatenate([cp, biasp], axis=-1), kdata, data_large, cov)
     lk_small = log_prob_small(cp_cond, data_small)
     
     lp = lk_large + lk_small
@@ -233,23 +233,12 @@ def log_prob(theta, params_large, params_small):
     '''
     log prob including priors and likelihood 
     '''
-    cphodp, biasp = theta[:, :-7], theta[:, -7:]
-    cp, hodp = cphodp[:, :5], cphodp[:, 5:]
-    
-    data_large, kdata, cov = params_large
-    data_small, pk_cond = params_small
-    
-    # repeat conditioning for each set of params 
-    conditioning = np.repeat(pk_cond.reshape(1, -1), cphodp.shape[0], axis=0).astype(np.float32)
-    cp_cond = np.concatenate([cphodp, conditioning], axis=-1)
 
-    # get likelihoods
-    lk_large = log_prob_large_vec(np.concatenate([cp, biasp], axis=-1), data_large, kdata, cov)
-    lk_small = log_prob_small(cp_cond, data_small)
+    lk = log_like(theta, params_large, params_small)
     # priors
     lpr = log_prior(theta)
     # total log prob
-    lp = lk_large + lk_small + lpr
+    lp = lk + lpr  #lk_large + lk_small + lpr
     return lp
 
 
