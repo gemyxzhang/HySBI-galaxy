@@ -10,7 +10,7 @@ import os, sys
 import numpy as np 
 import argparse, json
 #from pmesh.pm import ParticleMesh, RealField
-from nbodykit.lab import FFTPower, ProjectedFFTPower
+from nbodykit.lab import FFTPower, ProjectedFFTPower, ArrayMesh
 #
 sys.path.append('../src/hod/')
 import halos as Halos
@@ -47,10 +47,14 @@ zred = args.z
 nbar = args.nbar
 bs = 1000
 bs_sub = bs/args.nsplits
+grid = args.nc 
+sfac = args.nsplits
+
+kmin, dk = 2*np.pi/bs_sub, 2*np.pi/bs_sub
 #pm = ParticleMesh(Nmesh=[args.nc, args.nc, args.nc], BoxSize=bs, dtype='f8')
 
 ##
-data_dir = f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z{int(zred*10):02d}-N{int(nbar/1e-4):04d}-{args.finder}-splits{args.nsplits}/'
+data_dir = f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z{int(zred*10):02d}-N{int(nbar/1e-4):04d}-{args.finder}-splits{sfac}/'
 if args.compensate: data_dir = data_dir[:-1] + '-compensated/'
 if args.suffix != "": data_dir = data_dir[:-1] + '-%s/'%args.suffix
 os.makedirs(data_dir, exist_ok=True)
@@ -113,28 +117,33 @@ for i_lhc in range(args.id0, args.id1):
             hod = halos.populate(hodmodel, seed=0, **theta_hod)
         else:
             hod.repopulate(**theta_hod)
-    
+            
+        mesh = hod.to_mesh(Nmesh=[grid, grid, grid], dtype='f8', compensated=args.compensate).compute()[...]  # full mesh 3D array
+        hod['Position'] = hod['Position'] + hod['VelocityOffset']*[0,0,1]
+        mesh_rsd = hod.to_mesh(Nmesh=[grid, grid, grid], dtype='f8', compensated=args.compensate).compute()[...]  
+        hod['Position'] = hod['Position'] - hod['VelocityOffset']*[0,0,1]  # restore hod velocity 
+        
         p, pmu, pell, gals_sub = [], [], [], [] 
-        for i in range(args.nsplits**3): 
+        for i in range(sfac**3): 
             # select each sub volume 
-            ii, ij, ik = i//args.nsplits**2, i%args.nsplits**2//args.nsplits, i%args.nsplits
-            hod_sub = hod[(hod['Position'][:,0]<(ii+1)*bs_sub)&(ii*bs_sub<hod['Position'][:,0])&(hod['Position'][:,1]<(ij+1)*bs_sub)&(ij*bs_sub<hod['Position'][:,1])&(hod['Position'][:,2]<(ik+1)*bs_sub)&(ik*bs_sub<hod['Position'][:,2])]
-            hod_sub['Position'] = hod_sub['Position'] % bs_sub
-            hod_sub.attrs['BoxSize'] = bs_sub
-
-            k, p_sub = hodtools.get_power(hod_sub, args.nc, compensated=args.compensate)
-            k_rsd, pmu_sub, pell_sub = hodtools.get_power_rsd(hod_sub, args.nc, Nmu=12, compensated=args.compensate)
-            galsum = hodtools.galaxy_summary(hod_sub, bs=bs_sub, filename=None)
+            ii, ij, ik = i//(sfac**2), (i%(sfac**2))//sfac, i%sfac
+            
+            box = hodtools.cutbox(mesh, [ii,ij,ik], grid, sfac)
+            box_rsd = hodtools.cutbox(mesh_rsd, [ii,ij,ik], grid, sfac)
+            
+            k, p_sub = hodtools.get_power(ArrayMesh(box, BoxSize=bs, compensated=args.compensate), kmin=kmin, dk=dk)
+            k_rsd, pmu_sub, pell_sub = hodtools.get_power_2d(ArrayMesh(box_rsd, BoxSize=bs, compensated=args.compensate), Nmu=12)
+            #galsum = hodtools.galaxy_summary(hod_sub, bs=bs_sub, filename=None)
         
             p.append(p_sub) 
             pmu.append(pmu_sub) 
             pell.append(pell_sub) 
-            gals_sub.append([galsum['total'], galsum['centrals'], galsum['satellites']])
+            #gals_sub.append([galsum['total'], galsum['centrals'], galsum['satellites']])
             
         ps.append(p)
         pmus.append(pmu)
         pells.append(pell)
-        gals.append(gals_sub)
+        #gals.append(gals_sub)
         hods.append([theta_hod[key] for key in theta_hod.keys()])
 
         #diagnostics to check what halo fraction is used.
@@ -151,7 +160,7 @@ for i_lhc in range(args.id0, args.id1):
     np.save(save_dir + "power_rsd", np.array(pmus).real)
     np.save(save_dir + "power_ell", np.array(pells).real)
     np.save(save_dir + "hodp", np.array(hods)) 
-    np.save(save_dir + "gals", np.array(gals)) 
+    #np.save(save_dir + "gals", np.array(gals)) 
     
     '''
     np.save(save_dir + "hfracs", np.array(hfracs)) 

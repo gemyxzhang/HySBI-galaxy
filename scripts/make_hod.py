@@ -119,8 +119,13 @@ for i_lhc in range(args.id0, args.id1):
         galsum = hodtools.galaxy_summary(hod, bs=bs, filename=None)
         #print(galsum)
         #ngals.append(galsum['number density'])
-        k, p = hodtools.get_power(hod, args.nc, compensated=args.compensate, dk=dk)
-        k_rsd, pmu, pell = hodtools.get_power_rsd(hod, args.nc, Nmu=12, compensated=args.compensate, dk=dk)
+        mesh = hod.to_mesh(Nmesh=[args.nc, args.nc, args.nc], dtype='f8', compensated=args.compensate)
+        hod['Position'] = hod['Position'] + hod['VelocityOffset']*[0,0,1]
+        mesh_rsd = hod.to_mesh(Nmesh=[args.nc, args.nc, args.nc], dtype='f8', compensated=args.compensate)
+        hod['Position'] = hod['Position'] - hod['VelocityOffset']*[0,0,1]
+        
+        k, p = hodtools.get_power(mesh, dk=dk)
+        k_rsd, pmu, pell = hodtools.get_power_2d(mesh_rsd, Nmu=12, dk=dk)
         
         ps.append(p)
         pmus.append(pmu)

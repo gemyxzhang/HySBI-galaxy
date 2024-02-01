@@ -152,22 +152,25 @@ def galaxy_summary(hod, bs, filename=None):
             json.dump(galsum, fp, default=_convert, indent=4, sort_keys=True)
     return galsum
 
-'''
-def get_power(f, pm, num=None, compensated=False):
-    if num is None: gal = pm.paint(f['Position'].compute())
-    else: gal = pm.paint(f['Position'][:num].compute())
-    #if compensated: gal = tools.cic_compensation(gal, order=2)
 
-    mesh = gal / gal.cmean() - 1
-    ps = FFTPower(mesh, mode='1d').power.data
-    k, p = ps['k'], ps['power'].real
-    return k, p
-'''
-
-def get_power(hod, nmesh, num=None, compensated=False, kmin=0.0, dk=None):
+def cutbox(mesh, inds, grid, sfac):
+    '''
+    mesh: full box mesh 
+    inds (len = 3): subbox index along x, y, z axes (ie subbox is at inds*grid//sfac in each direction of grid) 
+    grid: number of grid points on each side of box 
+    sfac: number of splits per side 
     
-    if num is None: mesh = hod.to_mesh(Nmesh=[nmesh, nmesh, nmesh], dtype='f8', compensated=compensated)
-    else: mesh = hod[:num].to_mesh(Nmesh=nmesh, dtype='f8', compensated=compensated)
+    '''
+    ii, ij, ik = inds 
+    # cut out subbox 
+    subgrid = mesh[ii*grid//sfac:(ii+1)*grid//sfac, ij*grid//sfac:(ij+1)*grid//sfac, ik*grid//sfac:(ik+1)*grid//sfac]
+    subgrid = subgrid/subgrid.mean() - 1 
+    box = np.pad(subgrid, ((0, grid-grid//sfac), (0, grid-grid//sfac), (0, grid-grid//sfac)))  # pad rest of box with 0 
+    
+    return box 
+
+
+def get_power(mesh, kmin=0.0, dk=None):
 
     ps = FFTPower(mesh, mode='1d', kmin=kmin, dk=dk).power.data 
     
@@ -175,28 +178,9 @@ def get_power(hod, nmesh, num=None, compensated=False, kmin=0.0, dk=None):
     return k, p
 
 
-'''
-def get_power_rsdwedges(f, pm, num=None, compensated=False, los=[0, 0, 1]):
-    pos = f['Position'] + f['VelocityOffset']*los
-    
-    if num is None: gal = pm.paint(pos.compute())
-    else: gal = pm.paint(pos[:num].compute())
-    #if compensated: gal = tools.cic_compensation(gal, order=2)
 
-    # `mu` is the cosine of the angle to the line-of-sight 
-    # https://github.com/bccp/nbodykit/blob/master/nbodykit/algorithms/fftpower.py#L506
-    mesh = gal / gal.cmean() - 1
-    ps = FFTPower(mesh, mode='2d', Nmu=10).power.data
-    k, p = ps['k'], ps['power'].real[:, 5:]
-    return k, p
-'''
-
-def get_power_rsdwedges(hod, nmesh, num=None, compensated=False, los=[0, 0, 1], kmin=0.0, dk=None):
-    hod['Position'] = hod['Position'] + hod['VelocityOffset']*los
-    mesh = hod[:num].to_mesh(Nmesh=nmesh, dtype='f8', compensated=compensated)
-    
-    if num is None: ps = FFTPower(mesh, mode='2d', Nmu=10, kmin=kmin, dk=dk).power.data
-    else: ps = FFTPower(mesh, mode='2d', Nmesh=nmesh, Nmu=10, kmin=kmin, dk=dk).power.data
+def get_power_rsdwedges(mesh, Nmu=10, kmin=0.0, dk=None):
+    ps = FFTPower(mesh, mode='2d', Nmu=Nmu, kmin=kmin, dk=dk).power.data
 
     k, p = ps['k'], ps['power'].real[:, 5:]
     hod['Position'] = hod['Position'] - hod['VelocityOffset']*los
@@ -204,42 +188,10 @@ def get_power_rsdwedges(hod, nmesh, num=None, compensated=False, los=[0, 0, 1], 
     return k, p
 
 
-'''
-def get_power_rsd(f, pm, num=None, compensated=False, los=[0, 0, 1], Nmu=10, poles=[0, 2, 4], kmin=0.0, dk=None):
-    pos = f['Position'] + f['VelocityOffset']*los
-    if num is None: gal = pm.paint(pos.compute())
-    else: gal = pm.paint(pos[:num].compute())
-    #if compensated: gal = tools.cic_compensation(gal, order=2)
-
-    mesh = gal / gal.cmean() - 1
+    
+def get_power_2d(mesh, Nmu=10, poles=[0, 2, 4], kmin=0.0, dk=None):
     ps = FFTPower(mesh, mode='2d', Nmu=Nmu, poles=poles, kmin=kmin, dk=dk)
-    k, pmu = ps.power.data['k'], ps.power.data['power'].real[:, Nmu//2:]
-    pell = np.array([ps.poles.data['power_%d'%i] for i in poles]).T
-    return k, pmu, pell
-
-'''
-    
-def get_power_2d(hod, nmesh, num=None, compensated=False, los=[0, 0, 1], Nmu=10, poles=[0, 2, 4], kmin=0.0, dk=None):
-    mesh = hod[:num].to_mesh(Nmesh=nmesh, dtype='f8', compensated=compensated)
-    
-    if num is None: ps = FFTPower(mesh, mode='2d', Nmu=10, poles=poles, kmin=kmin, dk=dk)
-    else: ps = FFTPower(mesh, mode='2d', Nmesh=nmesh, Nmu=10, poles=poles, kmin=kmin, dk=dk)
     
     k, pmu = ps.power.data['k'], ps.power.data['power'].real[:, Nmu//2:]
     pell = np.array([ps.poles.data['power_%d'%i] for i in poles]).T
-    return k, pmu, pell
-
-    
-    
-def get_power_rsd(hod, nmesh, num=None, compensated=False, los=[0, 0, 1], Nmu=10, poles=[0, 2, 4], kmin=0.0, dk=None):
-    hod['Position'] = hod['Position'] + hod['VelocityOffset']*los
-    mesh = hod[:num].to_mesh(Nmesh=[nmesh, nmesh, nmesh], dtype='f8', compensated=compensated)
-    
-    if num is None: ps = FFTPower(mesh, mode='2d', Nmu=Nmu, poles=poles, kmin=kmin, dk=dk)
-    else: ps = FFTPower(mesh, mode='2d', Nmesh=nmesh, Nmu=Nmu, poles=poles, kmin=kmin, dk=dk)
-    
-    k, pmu = ps.power.data['k'], ps.power.data['power'].real[:, Nmu//2:]
-    pell = np.array([ps.poles.data['power_%d'%i] for i in poles]).T
-    
-    hod['Position'] = hod['Position'] - hod['VelocityOffset']*los  # restore position values since hod is mutable 
     return k, pmu, pell
