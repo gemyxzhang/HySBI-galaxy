@@ -66,7 +66,7 @@ def bias_prior_sample(n):
     #b2, bG2 = norm(loc=0, scale=1.).rvs((n,1)), norm(loc=0, scale=1.).rvs((n,1))
     bGamma3 = norm(loc=23.*(b1-1.)/42., scale=1.).rvs((n,1))
     cs = norm(loc=0, scale=30).rvs((n,1))
-    Pshot = norm(loc=0, scale=2).rvs((n,1))
+    Pshot = norm(loc=1, scale=0.2).rvs((n,1))
     a0 = norm(loc=0, scale=2).rvs((n,1))
     
     return np.hstack((b1, b2, bG2, bGamma3, cs, Pshot, a0))
@@ -96,7 +96,7 @@ def bias_prior(b):
     #lpr += norm(loc=0, scale=1.).rvs() + norm(loc=0, scale=1.).rvs()
     lpr += norm(loc=23.*(b1-1.)/42., scale=1.).logpdf(bGamma3)
     lpr += norm(loc=0, scale=30).logpdf(cs)
-    lpr += norm(loc=0, scale=2).logpdf(Pshot)
+    lpr += norm(loc=1, scale=0.2).logpdf(Pshot)
     lpr += norm(loc=0, scale=2).logpdf(a0)
     
     return lpr
