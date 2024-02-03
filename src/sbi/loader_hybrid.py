@@ -41,8 +41,8 @@ def process_pk(args, k, pk, verbose=True):
 
 def _parse_pk_args(args):
     
-    pk = np.array([np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-splits{args.splits}-compensated/zheng07/' + f'{i:04d}/power.npy') for i in range(2000)])
-    k = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-splits{args.splits}-compensated/zheng07/0000/k.npy')
+    pk = np.array([np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-splits{args.splits}-compensated-pad/zheng07/' + f'{i:04d}/power.npy') for i in range(2000)])
+    k = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-splits{args.splits}-compensated-pad/zheng07/0000/k.npy')
     
     return k, pk
 
@@ -53,6 +53,11 @@ def lh_features(args, seed=99, verbose=True):
     '''
     if args.splits > 1:
         k, pk = _parse_pk_args(args)        
+        
+        m_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/analysis/PBC_matrix_f{args.splits}_kmin0.0063dk0.0063/"
+        ms = [np.load(m_path + f'M{i}.npy') for i in range(100)]
+        M = np.linalg.inv(np.mean(ms, 0))
+
         if args.nsubs == 1:
             pk = pk[:, :1]
         else:
@@ -65,7 +70,7 @@ def lh_features(args, seed=99, verbose=True):
                     if args.meanf : #take mean of all sub-boxes
                         pk2j.append(np.expand_dims(pk[i][j][idx].mean(axis=0), axis=0))
                     else: 
-                        pk2j.append(pk[i][j][idx])
+                        pk2j.append(pk[i][j][idx] @ M)
                         
                 pk2.append(pk2j)
             pk = np.array(pk2)
@@ -125,7 +130,7 @@ def hod_params(args):
     if  (args.splits == 1): 
         hodps = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{i:04d}/hodp.npy') for i in range(2000)])
     else: 
-        hodps = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-splits{}-compensated/zheng07/'.format(args.splits) + f'{i:04d}/hodp.npy') for i in range(2000)])
+        hodps = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-splits{}-compensated-pad/zheng07/'.format(args.splits) + f'{i:04d}/hodp.npy') for i in range(2000)])
     
     #nhodp = hodps.shape[-1]
     #hodps_scaled = sbitools.minmax(hodps.reshape(-1, nhodp), log_transform=False)[0]  # shape (#cosmo x nhod, #hod params) 
