@@ -68,7 +68,7 @@ def lh_features(args, seed=99, verbose=True):
                 for j in range(pk.shape[1]): # iterate over all hods 
                     idx = np.random.choice(np.arange(args.splits**3), args.nsubs, replace=False)  # randomly pick nsub subvols 
                     if args.meanf : #take mean of all sub-boxes
-                        pk2j.append(np.expand_dims(pk[i][j][idx].mean(axis=0), axis=0))
+                        pk2j.append(np.expand_dims(pk[i][j][idx].mean(axis=0), axis=0) @ M)
                     else: 
                         pk2j.append(pk[i][j][idx] @ M)
                         
