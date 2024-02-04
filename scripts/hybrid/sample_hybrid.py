@@ -109,10 +109,17 @@ idx = (k > cfg.kmin) & (k < cfg.ksplit)
 klarge, pk_large_data, nkmodes_large = k[idx], pk[idx], nkmodes[idx]
 #loader_pk.lh_features(dotdict({'kmin':  cfg.kmin, 'kmax': cfg.ksplit, 'offset_amp': None}))
 
-# get estimated cov matrix for large scale likelihood 
-k_cov, cov = pt_obj.get_cov(isim, data_obs={'p_obs': pk, 'k_obs': k, 'nkmodes': nkmodes}, sampler='emcee', 
-                            nwalkers=15, ndim=7, nsteps=20000, thin=5, burn_in=1000)
-cov = cov[(k_cov > cfg.kmin) & (k_cov < cfg.ksplit)]
+ptcov_path = f'/n/home02/gemzhang/repos/HySBI-galaxy/analysis/ptcov/kmin{cfg.kmin}/isim{isim}.npy'
+os.makedirs(os.path.dirname(ptcov_path), exist_ok=True)
+if os.path.exists(ptcov_path):
+    cov = np.load(ptcov_path)
+    print("Cov matrix loaded from : ", ptcov_path, flush=True)
+else: 
+    # get estimated cov matrix for large scale likelihood 
+    k_cov, cov = pt_obj.get_cov(isim, data_obs={'p_obs': pk, 'k_obs': k, 'nkmodes': nkmodes}, sampler='emcee', 
+                                nwalkers=15, ndim=7, nsteps=20000, thin=5, burn_in=1000)
+    cov = cov[(k_cov > cfg.kmin) & (k_cov < cfg.ksplit)]
+    np.save(ptcov_path, cov)
 
 
 # setup large-scale conditioning for small scale sbi
