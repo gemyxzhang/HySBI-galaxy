@@ -59,8 +59,10 @@ def bias_prior_sample(n, b1f=2):
     
     return np.hstack((b1, b2, bG2, bGamma3, cs, Pshot, a0))
 '''
-def bias_prior_sample(n):
-    b1 = uniform(1, 3).rvs((n,1))
+def bias_prior_sample(n, b1_fid=None):
+    if b1_fid is None: 
+        b1 = uniform(1, 3).rvs((n,1))
+    else: b1 = b1_fid[:n]
     b2 = norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).rvs((n,1))
     bG2 = norm(loc=-2./7.*(b1-1), scale=1.).rvs((n,1))
     #b2, bG2 = norm(loc=0, scale=1.).rvs((n,1)), norm(loc=0, scale=1.).rvs((n,1))
@@ -90,7 +92,7 @@ def bias_prior(b, b1_fid=2):
 def bias_prior(b): 
     lpr = 0
     b1, b2, bG2, bGamma3, cs, Pshot, a0 = b 
-    lpr += uniform(1, 4).logpdf(b1)
+    lpr += uniform(1, 3).logpdf(b1)
     lpr += norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).logpdf(b2)
     lpr += norm(loc=-2./7.*(b1-1), scale=1.).logpdf(bG2)
     #lpr += norm(loc=0, scale=1.).rvs() + norm(loc=0, scale=1.).rvs()
