@@ -47,8 +47,8 @@ save_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/samples/pt/kmax{args.kmax}-k
 os.makedirs(save_path, exist_ok=True)
 print("samples will be saved at : ", save_path, flush=True)
 
-kq_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF/zheng07/0000/k.npy')
-pq_obs_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF/zheng07/' + f'{isim:04d}/power.npy')[ihod]
+kq_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/0000/k.npy')
+pq_obs_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{isim:04d}/power.npy')[ihod]
 nkmodes_full = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/nmodes_quijote.npy')
 k_quijote = kq_full[(kq_full<args.kmax)*(kq_full>args.kmin)]
 pq_obs = pq_obs_full[(kq_full<args.kmax)*(kq_full>args.kmin)]
@@ -120,4 +120,4 @@ elif args.sampler == 'pocomc':
     
     samples = sampler_pc.results['samples']
     
-np.save(f"{save_path}/LH{isim}hod{ihod}", samples)
+np.save(f"{save_path}/LH{isim}hod{ihod}_broad", samples)

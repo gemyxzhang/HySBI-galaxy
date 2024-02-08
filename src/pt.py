@@ -26,7 +26,7 @@ def compute_pk(coeffs, k, t):
         b1, b2, bG2, bGamma3, cs, Pshot, a0 = coeffs 
     
         return b1**2.*t[0]+b1*b2*t[1]+b2**2.*t[2]+b1*bG2*t[3]+b1*bGamma3*t[4]+bG2**2.*t[5] \
-            +b2*bG2*t[6]+cs*t[7]+3000.*Pshot+12000.*a0*k**2.
+            +b2*bG2*t[6]+cs*t[7]+Pshot+4.*a0*k**2.
     
     # if many sets of coeffs, each set with its own p_term (t) 
     elif len(np.shape(t)) > 2: 
@@ -34,8 +34,8 @@ def compute_pk(coeffs, k, t):
     
         return np.multiply(b1**2.,t[0].T).T+np.multiply(b1*b2, t[1].T).T+np.multiply(b2**2.,t[2].T).T \
             +np.multiply(b1*bG2,t[3].T).T+np.multiply(b1*bGamma3,t[4].T).T+np.multiply(bG2**2.,t[5].T).T \
-            +np.multiply(b2*bG2,t[6].T).T+np.multiply(cs,t[7].T).T+3000.*Pshot[:, None] \
-            +12000.*np.multiply.outer(a0,k**2.)
+            +np.multiply(b2*bG2,t[6].T).T+np.multiply(cs,t[7].T).T+Pshot[:, None] \
+            +4.*np.multiply.outer(a0,k**2.)
 
     # if many sets of coeffs, sharing the same p_term (t) 
     else: 
@@ -43,8 +43,8 @@ def compute_pk(coeffs, k, t):
     
         return np.multiply.outer(b1**2.,t[0])+np.multiply.outer(b1*b2, t[1])+np.multiply.outer(b2**2.,t[2]) \
             +np.multiply.outer(b1*bG2,t[3])+np.multiply.outer(b1*bGamma3,t[4])+np.multiply.outer(bG2**2.,t[5]) \
-            +np.multiply.outer(b2*bG2,t[6])+np.multiply.outer(cs,t[7])+3000.*Pshot[:, None] \
-            +12000.*np.multiply.outer(a0,k**2.)
+            +np.multiply.outer(b2*bG2,t[6])+np.multiply.outer(cs,t[7])+Pshot[:, None] \
+            +4.*np.multiply.outer(a0,k**2.)
 
 '''
 def bias_prior_sample(n, b1f=2):
@@ -68,8 +68,8 @@ def bias_prior_sample(n, b1_fid=None):
     #b2, bG2 = norm(loc=0, scale=1.).rvs((n,1)), norm(loc=0, scale=1.).rvs((n,1))
     bGamma3 = norm(loc=23.*(b1-1.)/42., scale=1.).rvs((n,1))
     cs = norm(loc=0, scale=30).rvs((n,1))
-    Pshot = norm(loc=1, scale=0.2).rvs((n,1))
-    a0 = norm(loc=0, scale=2).rvs((n,1))
+    Pshot = uniform(0, 20000).rvs((n,1))
+    a0 = norm(loc=0, scale=2*3000).rvs((n,1))
     
     return np.hstack((b1, b2, bG2, bGamma3, cs, Pshot, a0))
 
@@ -98,8 +98,8 @@ def bias_prior(b):
     #lpr += norm(loc=0, scale=1.).rvs() + norm(loc=0, scale=1.).rvs()
     lpr += norm(loc=23.*(b1-1.)/42., scale=1.).logpdf(bGamma3)
     lpr += norm(loc=0, scale=30).logpdf(cs)
-    lpr += norm(loc=1, scale=0.2).logpdf(Pshot)
-    lpr += norm(loc=0, scale=2).logpdf(a0)
+    lpr += uniform(0, 20000).logpdf(Pshot)
+    lpr += norm(loc=0, scale=2*3000).logpdf(a0)
     
     return lpr
 
