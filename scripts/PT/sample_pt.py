@@ -47,6 +47,7 @@ save_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/samples/pt/kmax{args.kmax}-k
 os.makedirs(save_path, exist_ok=True)
 print("samples will be saved at : ", save_path, flush=True)
 
+nbar = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/{isim:04d}/gals.npy')[ihod, 0]/1e9
 kq_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/0000/k.npy')
 pq_obs_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{isim:04d}/power.npy')[ihod]
 nkmodes_full = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/nmodes_quijote.npy')
@@ -60,7 +61,7 @@ cosmo_params, cosmonames = sbitools.quijote_params()
 cp_min, cp_max = cosmo_params.min(0), cosmo_params.max(0)
 
 k_cov, cov = pt_obj.get_cov(isim, data_obs={'p_obs': pq_obs_full, 'k_obs': kq_full, 'nkmodes': nkmodes_full}, sampler='emcee', 
-                            nwalkers=15, ndim=7, nsteps=20000, thin=5, burn_in=1000)
+                            nbar=nbar, nwalkers=15, ndim=7, nsteps=20000, thin=5, burn_in=1000)
 cov = cov[(k_cov > args.kmin) & (k_cov < args.kmax)]
 
 '''
@@ -87,9 +88,9 @@ if args.sampler == 'emcee':
     burn_in, thin = nsteps//10, 5
 
     sampler = emcee.EnsembleSampler(nwalkers, ndim, log_prob, vectorize=True, 
-                                    args=(pt_obj.k,k_quijote,pq_obs,cov,models,prior,device))
+                                    args=(pt_obj.k,k_quijote,pq_obs,cov,models,prior,nbar,device))
 
-    theta0 = np.hstack((np.stack([prior.sample() for i in range(nwalkers)]), bias_prior_sample(nwalkers)))
+    theta0 = np.hstack((np.stack([prior.sample() for i in range(nwalkers)]), bias_prior_sample(nwalkers, nbar=nbar)))
 
     start = time.time()
     sampler.run_mcmc(theta0, nsteps + burn_in, progress=True)
@@ -102,7 +103,7 @@ if args.sampler == 'emcee':
 
 elif args.sampler == 'pocomc': 
     nwalkers = 1000
-    theta0_pc = np.hstack((np.stack([prior.sample() for i in range(nwalkers)]), bias_prior_sample(nwalkers)))
+    theta0_pc = np.hstack((np.stack([prior.sample() for i in range(nwalkers)]), bias_prior_sample(nwalkers, nbar=nbar)))
 
     sampler_pc = pc.Sampler(nwalkers,
                          7+5,
@@ -110,8 +111,8 @@ elif args.sampler == 'pocomc':
                          log_prior=log_prior,
                          bounds=np.array([np.concatenate((m.lower_bounds*0.99, 7*[None])), 
                                           np.concatenate((m.upper_bounds*1.01, 7*[None]))], dtype=float).T,
-                         log_likelihood_args=[pt_obj.k,k_quijote,pq_obs,cov,models,device],
-                         log_prior_args=[prior],
+                         log_likelihood_args=[pt_obj.k,k_quijote,pq_obs,cov,models,nbar,device],
+                         log_prior_args=[prior,nbar],
                         )
 
     start = time.time()
@@ -120,4 +121,4 @@ elif args.sampler == 'pocomc':
     
     samples = sampler_pc.results['samples']
     
-np.save(f"{save_path}/LH{isim}hod{ihod}_broad", samples)
+np.save(f"{save_path}/LH{isim}hod{ihod}", samples)

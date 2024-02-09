@@ -59,7 +59,7 @@ def bias_prior_sample(n, b1f=2):
     
     return np.hstack((b1, b2, bG2, bGamma3, cs, Pshot, a0))
 '''
-def bias_prior_sample(n, b1_fid=None):
+def bias_prior_sample(n, b1_fid=None, nbar=None):
     if b1_fid is None: 
         b1 = uniform(1, 3).rvs((n,1))
     else: b1 = b1_fid[:n]
@@ -68,7 +68,8 @@ def bias_prior_sample(n, b1_fid=None):
     #b2, bG2 = norm(loc=0, scale=1.).rvs((n,1)), norm(loc=0, scale=1.).rvs((n,1))
     bGamma3 = norm(loc=23.*(b1-1.)/42., scale=1.).rvs((n,1))
     cs = norm(loc=0, scale=30).rvs((n,1))
-    Pshot = uniform(0, 20000).rvs((n,1))
+    if nbar is None: Pshot = uniform(0, 20000).rvs((n,1))
+    else: Pshot = norm(1/nbar, 0.2/nbar).rvs((n,1))
     a0 = norm(loc=0, scale=2*3000).rvs((n,1))
     
     return np.hstack((b1, b2, bG2, bGamma3, cs, Pshot, a0))
@@ -89,7 +90,7 @@ def bias_prior(b, b1_fid=2):
     return lpr
 '''
 
-def bias_prior(b): 
+def bias_prior(b, nbar=None): 
     lpr = 0
     b1, b2, bG2, bGamma3, cs, Pshot, a0 = b 
     lpr += uniform(1, 3).logpdf(b1)
@@ -98,7 +99,8 @@ def bias_prior(b):
     #lpr += norm(loc=0, scale=1.).rvs() + norm(loc=0, scale=1.).rvs()
     lpr += norm(loc=23.*(b1-1.)/42., scale=1.).logpdf(bGamma3)
     lpr += norm(loc=0, scale=30).logpdf(cs)
-    lpr += uniform(0, 20000).logpdf(Pshot)
+    if nbar is None: lpr += uniform(0, 20000).logpdf(Pshot)
+    else: lpr += norm(1/nbar, 0.2/nbar).logpdf(Pshot)
     lpr += norm(loc=0, scale=2*3000).logpdf(a0)
     
     return lpr
@@ -117,20 +119,20 @@ def bias_like(biases, p_terms, k, k_obs, n_modes, p_obs):
     return lp 
 
 
-def log_prob_bias(biases, p_terms, k, k_obs, n_modes, p_obs):
-    lpr = bias_prior(biases.T)
+def log_prob_bias(biases, p_terms, k, k_obs, n_modes, p_obs, nbar=None):
+    lpr = bias_prior(biases.T, nbar=nbar)
     lp = bias_like(biases, p_terms, k, k_obs, n_modes, p_obs)
         
     return lp + lpr 
 
 
-def log_prior(theta, prior): 
+def log_prior(theta, prior, nbar=None): 
     cosmop, biasp = theta[:, :5], theta[:, 5:]
     cosmop = torch.from_numpy(cosmop.astype(np.float32))
     
     lprior = prior.log_prob(cosmop).detach().numpy()
     
-    lprior += bias_prior(biasp.T)
+    lprior += bias_prior(biasp.T, nbar=nbar)
     
     return lprior
 
@@ -151,8 +153,8 @@ def log_like(theta, k, k_obs, p_obs, cov, models, device='cuda'):
     return lp 
 
 
-def log_prob(theta, k, k_obs, p_obs, cov, models, prior, device='cuda'):    
-    lprior = log_prior(theta, prior)
+def log_prob(theta, k, k_obs, p_obs, cov, models, prior, nbar=None, device='cuda'):    
+    lprior = log_prior(theta, prior, nbar=nbar)
     
     lp = log_like(theta, k, k_obs, p_obs, cov, models, device=device)
 
@@ -219,7 +221,7 @@ class pt:
         return np.arange(len(self.grid))[np.sum(np.isnan(self.grid), axis=(1,2)) == 0]
         
         
-    def estimate_bias(self, isim, data_obs, sampler='emcee', verbose=True, **sampler_kwargs): 
+    def estimate_bias(self, isim, data_obs, nbar=None, sampler='emcee', verbose=True, **sampler_kwargs): 
         if sampler not in ['emcee']: #, 'pocomc']:
             print(f'{sampler} sampler not supported.')
             raise NotImplementedError 
@@ -243,9 +245,9 @@ class pt:
             nsteps, burn_in, thin = sampler_kwargs['nsteps'], sampler_kwargs['burn_in'], sampler_kwargs['thin']
 
             
-            theta0 = bias_prior_sample(nwalkers)
+            theta0 = bias_prior_sample(nwalkers, nbar=nbar)
             sampler_bias = emcee.EnsembleSampler(nwalkers, ndim, log_prob_bias, vectorize=True, 
-                                                 args=(p_term, self.k, k_obs, nkmodes, p_obs))
+                                                 args=(p_term, self.k, k_obs, nkmodes, p_obs, nbar))
             
             start = time.time()
             sampler_bias.run_mcmc(theta0, nsteps + burn_in, progress=True)
@@ -265,7 +267,7 @@ class pt:
         return samples_bias
             
             
-    def get_cov(self, isim, b_estimate=None, n_avg=500, data_obs=None, sampler=None, verbose=True, **sampler_kwargs): 
+    def get_cov(self, isim, b_estimate=None, nbar=None, n_avg=500, data_obs=None, sampler=None, verbose=True, **sampler_kwargs): 
         if b_estimate is None: 
             if data_obs is None: 
                 raise ValueError('please provide data_obs including p_obs, k_obs, nkmodes')
@@ -283,7 +285,7 @@ class pt:
         
         if b_estimate is None: 
             if verbose: print(f'Averaging over {n_avg} bias samples to estimate bias parameters...') 
-            b_samples = self.estimate_bias(isim, data_obs, sampler, **sampler_kwargs)
+            b_samples = self.estimate_bias(isim, data_obs, sampler=sampler, nbar=nbar, **sampler_kwargs)
             b_estimate = np.mean(b_samples[np.random.choice(range(len(b_samples)), n_avg)], axis=0)
             
         pk_theory = InterpolatedUnivariateSpline(self.k, compute_pk(b_estimate, self.k, p_term))
