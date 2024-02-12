@@ -19,6 +19,7 @@ import hodtools
 parser = argparse.ArgumentParser(description='Process arguments for hod.')
 parser.add_argument('--model', type=str, help='HOD model name')
 parser.add_argument('--z', type=float, help='redshift')
+parser.add_argument('--simtype', type=str, default='LHC', choices=['LHC', 'fiducial'], help='Type of simulations')
 parser.add_argument('--finder', type=str, default='Rockstar', help='which halo finder')
 parser.add_argument('--compensate', default=False, action='store_true')
 parser.add_argument('--dk', type=float, default=1, help='dk factor to multiply to the fundamental freq of 1 Gpc/h box')
@@ -46,10 +47,12 @@ zred = args.z
 nbar = args.nbar
 bs = 1000
 dk = 2*np.pi/bs*args.dk
-#pm = ParticleMesh(Nmesh=[args.nc, args.nc, args.nc], BoxSize=bs, dtype='f8')
+
 
 ##
-data_dir = f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z{int(zred*10):02d}-N{int(nbar/1e-4):04d}-{args.finder}/'
+data_dir = f'/n/home02/gemzhang/Storage/quijote/hod_arrays/'
+if args.simtype == 'fiducial': data_dir = data_dir + 'fiducial/'
+data_dir += f'z{int(zred*10):02d}-N{int(nbar/1e-4):04d}-{args.finder}/'
 if args.compensate: data_dir = data_dir[:-1] + '-compensated/' 
 if args.suffix != "": data_dir = data_dir[:-1] + '-%s/'%args.suffix
 os.makedirs(data_dir, exist_ok=True)
@@ -64,10 +67,10 @@ os.makedirs(data_dir, exist_ok=True)
 
 
 ##Loop!
-for i_lhc in range(args.id0, args.id1):
+for isim in range(args.id0, args.id1):
 
-    print('LHC %i' % i_lhc, flush=True)
-    save_dir = data_dir + '%04d/'%i_lhc
+    print('sim %i' % isim, flush=True)
+    save_dir = data_dir + '%04d/'%isim
     os.makedirs(save_dir, exist_ok=True)        
     with open(save_dir + 'args.json', 'w') as fp:
         json.dump(vars(args), fp, indent=4, sort_keys=True)
@@ -81,7 +84,8 @@ for i_lhc in range(args.id0, args.id1):
 
     
     # read in halo catalog
-    halos = Halos.Quijote_LHC_HR(i_lhc, z=zred, finder=args.finder)
+    if args.simtype == 'LHC': halos = Halos.Quijote_LHC_HR(isim, z=zred, finder=args.finder)
+    else: halos = Halos.Quijote_fiducial_HR(isim, z=zred, finder=args.finder)
     halos.attrs['BoxSize'] = bs  # required for populate() calls later 
 
     
@@ -105,7 +109,7 @@ for i_lhc in range(args.id0, args.id1):
         
         # sample HOD
         iseed = args.seed+i_hod
-        theta_hod = hodtools.sample_conditional_HOD(m_hod, np.log10(mcut), m1=np.log10(m1), seed=i_lhc*9999+iseed, ab_scatter=args.abscatter)
+        theta_hod = hodtools.sample_conditional_HOD(m_hod, np.log10(mcut), m1=np.log10(m1), seed=isim*9999+iseed, ab_scatter=args.abscatter)
         
         #hod = Galaxies.hodGalaxies(halos, theta_hod, seed=0, hod_model=m_hod)
         if hodmodel is None: 
