@@ -61,7 +61,8 @@ os.makedirs(data_dir, exist_ok=True)
 namescatter = ''
 if args.abscatter != 0.2: namescatter = '-abs%d'%(args.abscatter*10)
 if args.suffix2 != "": args.suffix2 =  "-" + args.suffix2
-data_dir = data_dir + f'{args.model}{namescatter}{args.suffix2}-dk{args.dk:n}/'
+data_dir = data_dir + f'{args.model}{namescatter}{args.suffix2}/'
+if args.dk != 1: data_dir = data_dir[:-1] + f'-dk{args.dk:n}/'
 print(f"\nSave in data directory : {data_dir}\n", flush=True) 
 os.makedirs(data_dir, exist_ok=True)
 
@@ -109,8 +110,19 @@ for isim in range(args.id0, args.id1):
         
         # sample HOD
         iseed = args.seed+i_hod
-        theta_hod = hodtools.sample_conditional_HOD(m_hod, np.log10(mcut), m1=np.log10(m1), seed=isim*9999+iseed, ab_scatter=args.abscatter)
-        
+        if args.simtype == 'LHC': 
+            theta_hod = hodtools.sample_conditional_HOD(m_hod, 
+                                                        np.log10(mcut), 
+                                                        m1=np.log10(m1), 
+                                                        seed=isim*9999+iseed, 
+                                                        ab_scatter=args.abscatter)
+        else: 
+            theta_hod = hodtools.sample_conditional_HOD(m_hod, 
+                                                        np.log10(mcut), 
+                                                        m1=np.log10(m1), 
+                                                        seed=iseed, 
+                                                        ab_scatter=args.abscatter)
+
         #hod = Galaxies.hodGalaxies(halos, theta_hod, seed=0, hod_model=m_hod)
         if hodmodel is None: 
             hodmodel = Galaxies.hodGalaxies_cache(halos, hod_model=m_hod)

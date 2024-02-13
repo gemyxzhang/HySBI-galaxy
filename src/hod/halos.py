@@ -33,8 +33,8 @@ def Quijote_fiducial_HR(i, z=1.0, finder='Rockstar'):
         Quijote HR LHC halo catalog  
     '''
     # directory that contains the Quijote fiducial HR
-    if finder == 'FoF': halo_folder = "/n/home02/gemzhang/Storage/quijote/FoF/fiducial/%d/"%i 
-    elif finder == 'Rockstar': halo_folder = "/n/home02/gemzhang/Storage/quijote/Rockstar/fiducial/%d/"%i
+    if finder == 'FoF': halo_folder = "/n/home02/gemzhang/Storage/quijote/FoF/fiducial_HR/%d/"%i 
+    elif finder == 'Rockstar': halo_folder = "/n/home02/gemzhang/Storage/quijote/Rockstar/fiducial_HR/%d/"%i
 
     # fiducial cosmoloty
     Om, Ob, h, ns, s8 = [0.3175, 0.049, 0.6711, 0.9624, 0.834]
