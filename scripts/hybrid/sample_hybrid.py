@@ -10,6 +10,7 @@ from utils import BoltzNet
 import pt 
 
 from scipy.interpolate import InterpolatedUnivariateSpline
+from scipy.stats import norm, uniform
 import argparse
 import emcee
 import pocomc as pc
@@ -102,6 +103,7 @@ if os.path.isfile(f"{save_path}LH{isim}hod{ihod}.npy"):
 
 # setup full-sim large scale data for estimating cov of PT likelihood (not standardized) 
 print("\nSetting up large scale data")
+nbar = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/{isim:04d}/gals.npy')[ihod, 0]/1e9 
 pk = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{isim:04d}/power.npy')[ihod] 
 k =  np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/0000/k.npy')
 nkmodes = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/nmodes_quijote.npy')
@@ -209,10 +211,36 @@ def log_prior(theta):
     '''
     cphodp, biasp = theta[:, :-7], theta[:, -7:]
     lpr = prior.log_prob(torch.from_numpy(cphodp.astype(np.float32))).detach().numpy()
-    lpr += pt.bias_prior(biasp.T)
+    lpr += pt.bias_prior(biasp.T, nbar=nbar)
     
     return lpr 
-    
+
+'''
+class poco_prior: 
+    def __init__(self, nbar=None, prior=None) -> None:
+        self.nbar = nbar
+        self.cphodp_prior = prior
+        
+    def logpdf(self, x):
+        cphodp, biasp = x[:-7], x[-7:]
+        lpr = self.cphodp_prior.log_prob(torch.from_numpy(cphodp.astype(np.float32))).detach().numpy()
+        lpr += pt.bias_prior(biasp.T, nbar=self.nbar)
+
+        return lpr 
+
+    def rvs(self, size=1):
+        cphodp = np.stack([self.cphodp_prior.sample() for i in range(size)])
+        biasp = pt.bias_prior_sample(size, nbar=self.nbar)
+        return np.concatenate([cphodp, biasp], axis=-1)
+
+    @property 
+    def bounds(self):
+        return np.array([np.concatenate((lhhod_params.min(0), [1], 6*[None])), 
+                         np.concatenate((lhhod_params.max(0), [4], 6*[None]))], dtype=float).T
+    @property
+    def dim(self):
+        return 17
+'''
     
 def log_like(theta, params_large, params_small): 
     '''
@@ -258,12 +286,12 @@ np.random.seed(42)
 
 # Run it for emcee
 if args.sampler == 'emcee': 
-    nsteps, nwalkers, ndim = 25000, 34, 5+5+7
+    nsteps, nwalkers, ndim = 20000, 34, 5+5+7
     burn_in, thin = nsteps//10, 10
     
     # Initialize 
     cp0 = np.stack([prior.sample() for i in range(nwalkers)])
-    bias0 = pt.bias_prior_sample(nwalkers)
+    bias0 = pt.bias_prior_sample(nwalkers, nbar=nbar)
     theta0 = np.concatenate([cp0, bias0], axis=-1)
     print("initial sample shape : ", theta0.shape)
     print(f"Log prob at initialization : ", log_prob(theta0, params_large, params_small))
@@ -280,32 +308,29 @@ if args.sampler == 'emcee':
     infdata = az.convert_to_inference_data(np.swapaxes(samples, 0, 1))
     print(az.summary(infdata))
     
-    
+'''
 elif args.sampler == 'pocomc': 
     nwalkers, ndim = 1000, 5+5+7
     
     cp0 = np.stack([prior.sample() for i in range(nwalkers)])
-    bias0 = pt.bias_prior_sample(nwalkers)
+    bias0 = pt.bias_prior_sample(nwalkers, nbar=nbar)
     theta0 = np.concatenate([cp0, bias0], axis=-1)
     print("initial sample shape : ", theta0.shape)
     print(f"Log prob at initialization : ", log_prob(theta0, params_large, params_small)[:10])
 
-    sampler_pc = pc.Sampler(nwalkers,
-                     ndim,
-                     log_likelihood=log_like,
-                     log_prior=log_prior,
-                     bounds=np.array([np.concatenate((lhhod_params.min(0), [1], 6*[None])), 
-                                      np.concatenate((lhhod_params.max(0), [4], 6*[None]))], dtype=float).T,
-                     log_likelihood_args=[params_large, params_small],
-                    )
+    sampler_pc = pc.Sampler(poco_prior(nbar=nbar, prior=prior), 
+                            log_like,
+                            n_dim=ndim,
+                            likelihood_args=[params_large, params_small]
+                            )
 
     start = time.time()
-    sampler_pc.run(theta0)
+    sampler_pc.run(n_total=nwalkers)
     print("Time taken : ", time.time()-start)
     
-    samples = sampler.results['samples'] 
+    samples = sampler_pc.results['samples'] 
     probs = log_prob(samples, params_large, params_small) 
-     
+''' 
 
 np.save(f"{save_path}LH{isim}hod{ihod}", samples)
 np.save(f"{save_path}/LH{isim}hod{ihod}_prob", probs)
