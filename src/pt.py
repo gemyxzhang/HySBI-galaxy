@@ -70,7 +70,7 @@ def bias_prior_sample(n, b1_fid=None, nbar=None):
     cs = norm(loc=0, scale=30).rvs((n,1))
     if nbar is None: Pshot = uniform(0, 20000).rvs((n,1))
     else: Pshot = norm(1/nbar, 0.2/nbar).rvs((n,1))
-    a0 = norm(loc=0, scale=2*3000).rvs((n,1))
+    a0 = norm(loc=0, scale=6000).rvs((n,1))
     
     return np.hstack((b1, b2, bG2, bGamma3, cs, Pshot, a0))
 
@@ -101,7 +101,7 @@ def bias_prior(b, nbar=None):
     lpr += norm(loc=0, scale=30).logpdf(cs)
     if nbar is None: lpr += uniform(0, 20000).logpdf(Pshot)
     else: lpr += norm(1/nbar, 0.2/nbar).logpdf(Pshot)
-    lpr += norm(loc=0, scale=2*3000).logpdf(a0)
+    lpr += norm(loc=0, scale=6000).logpdf(a0)
     
     return lpr
 
