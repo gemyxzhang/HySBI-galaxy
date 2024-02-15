@@ -111,7 +111,7 @@ idx = (k > cfg.kmin) & (k < cfg.ksplit)
 klarge, pk_large_data, nkmodes_large = k[idx], pk[idx], nkmodes[idx]
 #loader_pk.lh_features(dotdict({'kmin':  cfg.kmin, 'kmax': cfg.ksplit, 'offset_amp': None}))
 
-ptcov_path = f'/n/home02/gemzhang/repos/HySBI-galaxy/analysis/ptcov/kmin{cfg.kmin}/isim{isim}.npy'
+ptcov_path = f'/n/home02/gemzhang/repos/HySBI-galaxy/analysis/ptcov/kmax{cfg.ksplit}/isim{isim}.npy'
 os.makedirs(os.path.dirname(ptcov_path), exist_ok=True)
 if os.path.exists(ptcov_path):
     cov = np.load(ptcov_path)

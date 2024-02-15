@@ -60,9 +60,16 @@ k_emulator = np.load(path_models + 'k_emulators.npy')
 cosmo_params, cosmonames = sbitools.quijote_params()
 cp_min, cp_max = cosmo_params.min(0), cosmo_params.max(0)
 
-k_cov, cov = pt_obj.get_cov(isim, data_obs={'p_obs': pq_obs_full, 'k_obs': kq_full, 'nkmodes': nkmodes_full}, sampler='emcee', 
+ptcov_path = f'/n/home02/gemzhang/repos/HySBI-galaxy/analysis/ptcov/kmax{args.kmax}/isim{isim}.npy'
+os.makedirs(os.path.dirname(ptcov_path), exist_ok=True)
+if os.path.exists(ptcov_path):
+    cov = np.load(ptcov_path)
+    print("Cov matrix loaded from : ", ptcov_path, flush=True)
+else: 
+    k_cov, cov = pt_obj.get_cov(isim, data_obs={'p_obs': pq_obs_full, 'k_obs': kq_full, 'nkmodes': nkmodes_full}, sampler='emcee', 
                             nbar=nbar, nwalkers=15, ndim=7, nsteps=20000, thin=5, burn_in=1000)
-cov = cov[(k_cov > args.kmin) & (k_cov < args.kmax)]
+    cov = cov[(k_cov > args.kmin) & (k_cov < args.kmax)]
+    np.save(ptcov_path, cov)
 
 '''
 samples_bias = pt_obj.estimate_bias(isim, {'p_obs': pq_obs_full, 'k_obs': kq_full, 'nkmodes': nkmodes_full}, 
