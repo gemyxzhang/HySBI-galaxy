@@ -117,18 +117,23 @@ for isim in range(args.id0, args.id1):
                                                         seed=isim*9999+iseed, 
                                                         ab_scatter=args.abscatter)
         else: 
+            '''
+            _hod = [13.68588638, 0.44303787, 13.71234768, 14.45322752, 0.65419288]
+            theta_hod = {'logMmin': _hod[0], 'sigma_logM': _hod[1], 'logM0': _hod[2], 'logM1': _hod[3], 'alpha': _hod[4]}
+            
+            '''
             theta_hod = hodtools.sample_conditional_HOD(m_hod, 
                                                         np.log10(mcut), 
                                                         m1=np.log10(m1), 
-                                                        seed=iseed, 
+                                                        seed=args.seed, 
                                                         ab_scatter=args.abscatter)
-
+            
         #hod = Galaxies.hodGalaxies(halos, theta_hod, seed=0, hod_model=m_hod)
         if hodmodel is None: 
             hodmodel = Galaxies.hodGalaxies_cache(halos, hod_model=m_hod)
-            hod = halos.populate(hodmodel, seed=0, **theta_hod)
+            hod = halos.populate(hodmodel, seed=i_hod, **theta_hod)
         else:
-            hod.repopulate(**theta_hod)
+            hod.repopulate(**theta_hod, seed=i_hod)
         
         #calculate some summary numbers on galaxy types
         #galsum = hodtools.galaxy_summary(hod, bs=bs, filename=save_dir+'gals_%i.json'%iseed)
