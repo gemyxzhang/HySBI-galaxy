@@ -86,6 +86,7 @@ if args.simtype == 'LHC':
     dataset = np.load('/n/home02/gemzhang/Storage/quijote/eft_spectra_quijote_lh_real_bias.npz')
     k_theory = device_put(dataset['k_arr'])
     p_terms = dataset['emulator_grids'] 
+    valid_inds = np.arange(len(p_terms))[np.sum(np.isnan(p_terms), axis=(1,2)) == 0]
 else:
     dataset = np.load('/n/home02/gemzhang/Storage/quijote/eft_spectra_quijote_lh_real_bias_fiducial.npz')
     k_theory = device_put(dataset['k_arr'])
@@ -102,18 +103,22 @@ print(f'Fitting from k = {args.kmin} to {args.kmax}', flush=True)
 
 # loop over simulations 
 for isim in range(args.id0, args.id1):
+    if isim not in valid_inds:
+        print(f"Sim {isim} theory terms are nan. Skipping...", flush=True)
+        continue
+    
     if os.path.exists(f'{args.load_dir}/{isim:04d}/bias_fits.npy') and not args.rewrite: 
         print(f"Sim {isim} already exists. Skipping...", flush=True)
         continue
     else:
         print(f"Working on sim {isim}...", flush=True)
-        p_obs = device_put(np.load(f'{args.load_dir}/{isim:04d}/power.npy'))[:, bool_filter]
+        p_obs = np.load(f'{args.load_dir}/{isim:04d}/power.npy')[:, bool_filter]
         nbars = np.load(f'{args.load_dir}/{isim:04d}/gals.npy')[:, 0]/1e9
         p_term = device_put(p_terms[isim])
 
         fits_sim, llks_sim = [], []
         for ihod in range(len(nbars)): 
-            pobs = p_obs[ihod]
+            pobs = device_put(p_obs[ihod])
             cov = device_put(2*pobs**2/nkmodes) 
 
             # sample from prior 
@@ -122,7 +127,7 @@ for isim in range(args.id0, args.id1):
             llks, fits = [], []
             # minimize 
             for binit in inits: 
-                res = minimize(log_prob_like_minimize_jax, 
+                res = minimize(llikemin_jit, 
                             binit, 
                             args=(cov, k_obs, pobs, k_theory, p_term), 
                             jac=llikemin_grad, 
