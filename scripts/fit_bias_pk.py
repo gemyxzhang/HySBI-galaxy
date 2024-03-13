@@ -56,7 +56,7 @@ def bias_prior_jax(b, nbar=None):
     
     b1, b2, bG2, bGamma3, cs, Pshot, a0 = device_put(b) 
     
-    lpr += jscipy.stats.uniform.logpdf(b1, 1, 3)
+    lpr += jscipy.stats.uniform.logpdf(b1, 0, 4)
     lpr += jscipy.stats.norm.logpdf(b2, loc=0., scale=1.)
     lpr += jscipy.stats.norm.logpdf(bG2, loc=0., scale=1.)
     lpr += jscipy.stats.norm.logpdf(bGamma3, loc=0., scale=2.)
@@ -101,11 +101,13 @@ print(f'Loading data from {args.load_dir}', flush=True)
 
 # load theory power spectra 
 if args.simtype == 'LHC':
+    print('Loading LHC theory power spectra terms...', flush=True)
     dataset = np.load('/n/home02/gemzhang/Storage/quijote/eft_spectra_quijote_lh_real_bias.npz')
     k_theory = device_put(dataset['k_arr'])
     p_terms = dataset['emulator_grids'] 
     valid_inds = np.arange(len(p_terms))[np.sum(np.isnan(p_terms), axis=(1,2)) == 0]
 else:
+    print('Loading fiducial theory power spectra terms...', flush=True)
     dataset = np.load('/n/home02/gemzhang/Storage/quijote/eft_spectra_quijote_lh_real_bias_fiducial.npz')
     k_theory = device_put(dataset['k_arr'])
     p_term = device_put(dataset['emulator_grids'][0]) 
@@ -119,7 +121,7 @@ k_obs = k_obs_full[bool_filter]
 # load fiducial covariance matrix
 if args.simtype == 'fiducial':
     cov_fid = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/cov_fid.npz')
-    cov = device_put(cov_fid['cov']) 
+    cov = device_put(cov_fid['cov'].diagonal()) 
 
     # make sure data k is same as covariance k array 
     assert list(cov_fid['k']) == list(np.load(f'{args.load_dir}/{args.id0:04d}/k.npy')[bool_filter]) 
