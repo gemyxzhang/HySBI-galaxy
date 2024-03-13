@@ -6,6 +6,7 @@ import os, argparse
 
 from jax import grad, jit, device_put, random
 import jax.numpy as jnp
+import jax.scipy as jscipy 
 
 parser = argparse.ArgumentParser(description='Process arguments for bias fitting.')
 parser.add_argument('--id0', type=int, default=0, help='first quijote sim')
@@ -49,11 +50,28 @@ def compute_pk_jax(coeffs, k, t):
             +4e4*jnp.outer(a0,k**2.)
     
 
-def log_prob_like_minimize_jax(biases, cov, k_obs, p_obs, k_theory, p_term): 
+def bias_prior_jax(b, nbar=None): 
+    lpr = 0
+    lpr = device_put(lpr)
+    
+    b1, b2, bG2, bGamma3, cs, Pshot, a0 = device_put(b) 
+    
+    lpr += jscipy.stats.uniform.logpdf(b1, 1, 3)
+    lpr += jscipy.stats.norm.logpdf(b2, loc=0., scale=1.)
+    lpr += jscipy.stats.norm.logpdf(bG2, loc=0., scale=1.)
+    lpr += jscipy.stats.norm.logpdf(bGamma3, loc=0., scale=2.)
+    lpr += jscipy.stats.norm.logpdf(cs, loc=0, scale=30)
+    if nbar is None: lpr += jscipy.stats.uniform.logpdf(Pshot, loc=0, scale=20000)
+    else: lpr += jscipy.stats.norm.logpdf(Pshot, loc=1/nbar, scale=0.2/nbar)
+    lpr += jscipy.stats.norm.logpdf(a0, loc=0, scale=4)
+    
+    return lpr
+
+def log_prob_like_minimize_jax(biases, cov, k_obs, p_obs, k_theory, p_term, nbar=None): 
     p_theory = compute_pk_jax(biases, k_theory, p_term)
     p_theory = jnp.interp(k_obs, k_theory, p_theory)
     
-    lp = jnp.sum((p_theory - p_obs)**2/cov)/2 
+    lp = jnp.sum((p_theory - p_obs)**2/cov)/2 - bias_prior_jax(biases, nbar=nbar)
     return lp
 
 def bias_prior_sample(n, b1_fid=None, nbar=None):
@@ -90,7 +108,7 @@ if args.simtype == 'LHC':
 else:
     dataset = np.load('/n/home02/gemzhang/Storage/quijote/eft_spectra_quijote_lh_real_bias_fiducial.npz')
     k_theory = device_put(dataset['k_arr'])
-    p_terms = dataset['emulator_grids'][0] 
+    p_term = device_put(dataset['emulator_grids'][0]) 
 
 nkmodes = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/nmodes_quijote.npy')
 k_obs_full = device_put(np.load(f'{args.load_dir}/0000/k.npy')) 
@@ -98,12 +116,19 @@ bool_filter = (k_obs_full > args.kmin) & (k_obs_full < args.kmax)
 nkmodes = nkmodes[bool_filter]
 k_obs = k_obs_full[bool_filter] 
 
+# load fiducial covariance matrix
+if args.simtype == 'fiducial':
+    cov_fid = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/cov_fid.npz')
+    cov = device_put(cov_fid['cov']) 
+
+    # make sure data k is same as covariance k array 
+    assert list(cov_fid['k']) == list(np.load(f'{args.load_dir}/{args.id0:04d}/k.npy')[bool_filter]) 
 
 print(f'Fitting from k = {args.kmin} to {args.kmax}', flush=True) 
 
 # loop over simulations 
 for isim in range(args.id0, args.id1):
-    if isim not in valid_inds:
+    if args.simtype == 'LHC' and isim not in valid_inds:
         print(f"Sim {isim} theory terms are nan. Skipping...", flush=True)
         continue
     
@@ -114,27 +139,28 @@ for isim in range(args.id0, args.id1):
         print(f"Working on sim {isim}...", flush=True)
         p_obs = np.load(f'{args.load_dir}/{isim:04d}/power.npy')[:, bool_filter]
         nbars = np.load(f'{args.load_dir}/{isim:04d}/gals.npy')[:, 0]/1e9
-        p_term = device_put(p_terms[isim])
+        if args.simtype == 'LHC': p_term = device_put(p_terms[isim])
 
         fits_sim, llks_sim = [], []
         for ihod in range(len(nbars)): 
             pobs = device_put(p_obs[ihod])
-            cov = device_put(2*pobs**2/nkmodes) 
+            if args.simtype == 'LHC': cov = device_put(2*pobs**2/nkmodes) 
 
             # sample from prior 
             inits = bias_prior_sample(args.ninit, nbar=nbars[ihod])
             
             llks, fits = [], []
-            # minimize 
+            # do multiple fits with diff initializations 
             for binit in inits: 
                 res = minimize(llikemin_jit, 
-                            binit, 
-                            args=(cov, k_obs, pobs, k_theory, p_term), 
-                            jac=llikemin_grad, 
-                            method=args.method)
-                #if res.x[0] > 0:
+                                binit, 
+                                args=(cov, k_obs, pobs, k_theory, p_term, nbars[ihod]), 
+                                jac=llikemin_grad, 
+                                method=args.method)
                 fits.append(res.x)
                 llks.append(llikemin_jit(res.x, cov, k_obs, pobs, k_theory, p_term))
+
+            # sort fits and llks by llks
             sorted_inds = np.argsort(llks)
             fits_sim.append(np.array(fits)[sorted_inds]) 
             llks_sim.append(np.array(llks)[sorted_inds]) 
