@@ -19,6 +19,7 @@ parser.add_argument('--load_dir', type=str, default='/n/home02/gemzhang/Storage/
 parser.add_argument('--kmin', type=float, default=0.007, help='minimum k of pk to take for fitting')
 parser.add_argument('--kmax', type=float, default=0.2, help='maximum k of pk to take for fitting')
 parser.add_argument('--rewrite', action='store_true', help='rewrite existing files')
+parser.add_argument('--suffix', type=str, default='', help='suffix for saved files')
 args = parser.parse_args()
 
 def set_seed(seed: int = 0) -> None:
@@ -61,13 +62,13 @@ def bias_prior_jax(b, nbar=None):
     lpr += jscipy.stats.norm.logpdf(bG2, loc=0., scale=1.)
     lpr += jscipy.stats.norm.logpdf(bGamma3, loc=0., scale=2.)
     lpr += jscipy.stats.norm.logpdf(cs, loc=0, scale=30)
-    if nbar is None: lpr += jscipy.stats.uniform.logpdf(Pshot, loc=0, scale=20000)
+    if nbar is None: lpr += jscipy.stats.uniform.logpdf(Pshot, loc=0, scale=30000)
     else: lpr += jscipy.stats.norm.logpdf(Pshot, loc=1/nbar, scale=0.2/nbar)
     lpr += jscipy.stats.norm.logpdf(a0, loc=0, scale=4)
     
     return lpr
 
-def log_prob_like_minimize_jax(biases, cov, k_obs, p_obs, k_theory, p_term, nbar=None): 
+def log_prob_like_minimize_jax(biases, cov, k_obs, p_obs, k_theory, p_term, nbar): 
     p_theory = compute_pk_jax(biases, k_theory, p_term)
     p_theory = jnp.interp(k_obs, k_theory, p_theory)
     
@@ -134,7 +135,7 @@ for isim in range(args.id0, args.id1):
         print(f"Sim {isim} theory terms are nan. Skipping...", flush=True)
         continue
     
-    if os.path.exists(f'{args.load_dir}/{isim:04d}/bias_fits.npy') and not args.rewrite: 
+    if os.path.exists(f'{args.load_dir}/{isim:04d}/bias_fits{args.suffix}.npy') and not args.rewrite: 
         print(f"Sim {isim} already exists. Skipping...", flush=True)
         continue
     else:
@@ -156,16 +157,16 @@ for isim in range(args.id0, args.id1):
             for binit in inits: 
                 res = minimize(llikemin_jit, 
                                 binit, 
-                                args=(cov, k_obs, pobs, k_theory, p_term, nbars[ihod]), 
+                                args=(cov, k_obs, pobs, k_theory, p_term, None), #nbars[ihod]), 
                                 jac=llikemin_grad, 
                                 method=args.method)
                 fits.append(res.x)
-                llks.append(llikemin_jit(res.x, cov, k_obs, pobs, k_theory, p_term))
+                llks.append(llikemin_jit(res.x, cov, k_obs, pobs, k_theory, p_term, None)) #nbars[ihod]
 
             # sort fits and llks by llks
             sorted_inds = np.argsort(llks)
             fits_sim.append(np.array(fits)[sorted_inds]) 
             llks_sim.append(np.array(llks)[sorted_inds]) 
 
-        np.save(f'{args.load_dir}/{isim:04d}/bias_fits.npy', fits_sim)
-        np.save(f'{args.load_dir}/{isim:04d}/biasfit_llks.npy', llks_sim)
+        np.save(f'{args.load_dir}/{isim:04d}/bias_fits{args.suffix}.npy', fits_sim)
+        np.save(f'{args.load_dir}/{isim:04d}/biasfit_llks{args.suffix}.npy', llks_sim)
