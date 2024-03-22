@@ -121,28 +121,51 @@ def sample_HOD_chang():
 
 
 def sample_HOD_broad(m_hod, nhod, seed): 
-    ''' sample HOD value in a LH in a braod range consistent with full cosmology LH
+    ''' sample HOD value in a LH in a broad range consistent with full cosmology LH
     '''
     if m_hod == 'zheng07':
 
-        logMmin = [12.5, 14]
+        logMmin = [12.5, 13.3]
         sigma_logM = [0.3, 0.5]
-        alpha = [0.3, 1.]
-        logM0 = [12.5, 14]
+        alpha = [0.3, 1.2]
+        logM0 = [12.5, 13.3]
         logM1 = [13., 14.5]
         bounds = [logMmin, sigma_logM, logM0, logM1, alpha]
-        hodps = np.array(Lhs().generate(bounds, nhod, random_state=seed))
-        return hodps
+        _hod = np.array(Lhs().generate(bounds, nhod, random_state=seed))
+        if nhod == 1: 
+            _hod = _hod[0]
+            return{'logMmin': _hod[0], 'sigma_logM': _hod[1], 'logM0': _hod[2], 'logM1': _hod[3], 'alpha': _hod[4]}
+        return {'logMmin': _hod[:, 0], 'sigma_logM': _hod[:, 1], 'logM0': _hod[:, 2], 'logM1': _hod[:, 3], 'alpha': _hod[:, 4]}
     else: 
         raise NotImplementedError 
 
 
+def sample_HOD_simbig(m_hod, nhod, seed): 
+    ''' sample HOD value following simbig analysis 2211.00660
+    '''
+    if m_hod == 'zheng07':
+
+        logMmin = [12., 14.]
+        sigma_logM = [0.1, 0.6]
+        alpha = [0.0, 1.5]
+        logM0 = [13., 15.]
+        logM1 = [13., 15.]
+        bounds = [logMmin, sigma_logM, logM0, logM1, alpha]
+        _hod = np.array(Lhs().generate(bounds, nhod, random_state=seed))
+        if nhod == 1: 
+            _hod = _hod[0]
+            return{'logMmin': _hod[0], 'sigma_logM': _hod[1], 'logM0': _hod[2], 'logM1': _hod[3], 'alpha': _hod[4]}
+        return {'logMmin': _hod[:, 0], 'sigma_logM': _hod[:, 1], 'logM0': _hod[:, 2], 'logM1': _hod[:, 3], 'alpha': _hod[:, 4]}
+    else: 
+        raise NotImplementedError 
+    
         
 def galaxy_summary(hod, bs, filename=None):
     gtype = hod['gal_type'].compute()
     galsum = {}
     galsum['total'], galsum['number density'] = gtype.size, gtype.size/bs**3
-    galsum['centrals'], galsum['satellites'] = np.unique(gtype, return_counts=True)[1]
+    galsum['centrals'] = np.unique(gtype, return_counts=True)[1][0]
+    galsum['satellites'] = gtype.size - galsum['centrals']
     galsum['fsat'] = galsum['satellites']/galsum['total']
     if filename is not None:
         def _convert(o):
