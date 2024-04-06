@@ -6,21 +6,29 @@ from torch import nn
 from sklearn.model_selection import train_test_split
 
 sys.path.append('../src/')
-from utils import BoltzNet
+from utils import BoltzNet, set_seed
 
 
 parser = argparse.ArgumentParser(description='Arguments training emulators')
+parser.add_argument('--seed', type=int, default=0, help='Random seed')
+parser.add_argument('--pktype', type=str, default='real', choices=['real', 'rsd'], help='Type of pk to train on: real or rsd')
 parser.add_argument('--nepochs', type=int, default=3000, help='Number of epochs')
 parser.add_argument('--bs', type=int, default=40, help='Batch size')
 parser.add_argument('--nhidden', type=int, default=500, help='Hidden dimension in MLP; 0 to use custom dims in .py file.')
+parser.add_argument("--patience", type=int, default=20, help="Early stopping patience")
 
 args = parser.parse_args()
 print(args)
 
+set_seed(args.seed)
+
 device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
 
 # load expected pk values provided by Oliver 
-dataset = np.load('/n/home02/gemzhang/Storage/quijote/eft_spectra_quijote_lh_real_bias.npz')
+if args.pktype == 'real':
+    dataset = np.load('/n/home02/gemzhang/Storage/quijote/eft_spectra_quijote_lh_real_bias_z05.npz')
+elif args.pktype == 'rsd':
+    dataset = np.load('/n/home02/gemzhang/Storage/quijote/eft_spectra_quijote_lh_rsd_bias_z05.npz')
 
 k_arr = dataset['k_arr']
 grid = dataset['emulator_grids']
@@ -50,10 +58,10 @@ ktrain = k_arr[condition_kcut]
 print('pk data shape after k cuts: {}'.format(grid.shape), flush=True) 
 
 if (args.nhidden > 0): 
-    path_save = f'/n/home02/gemzhang/repos/HySBI-galaxy/networks/emulators/bs{args.bs}_nhid{args.nhidden}/k003to255' 
+    path_save = f'/n/home02/gemzhang/repos/HySBI-galaxy/networks/emulators/{args.pktype}/bs{args.bs}_nhid{args.nhidden}/k003to255' 
     nhids = [args.nhidden]*grid.shape[1]
 else: 
-    path_save = f'/n/home02/gemzhang/repos/HySBI-galaxy/networks/emulators/bs{args.bs}_nhidvary'
+    path_save = f'/n/home02/gemzhang/repos/HySBI-galaxy/networks/emulators/{args.pktype}/bs{args.bs}_nhidvary'
     nhids = [500, 300, 300, 300, 300, 300, 1000, 300]
 
 print('hidden dims for each term: {}'.format(nhids), flush=True)
@@ -61,7 +69,7 @@ print('hidden dims for each term: {}'.format(nhids), flush=True)
 os.makedirs(path_save, exist_ok=True) 
 print('save to path: {}'.format(path_save), flush=True)
 
-np.save(path_save + 'ktrain', ktrain) 
+np.save(path_save + '/k_emulators', ktrain) 
 
 if (args.nhidden == 0): np.save(path_save + '/nhids', nhids)
 
@@ -91,6 +99,7 @@ for i in range(grid.shape[1]):
     optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
     scheduler = torch.optim.lr_scheduler.ExponentialLR(optimizer, gamma=0.999)
     losses, losses_val = [], []
+    best_valloss, count = np.inf, 0
     
     model.train() 
     for epoch in range(nepochs):
@@ -110,6 +119,16 @@ for i in range(grid.shape[1]):
         with torch.no_grad(): 
             loss_val = loss_fn(Y_test.to(device), model(X_test.to(device)))
             losses_val.append(loss_val.item())
+        # stop early when loss_val starts increasing
+        if loss_val < best_valloss: 
+            best_valloss = loss_val
+            count = 0
+        else:
+            count += 1
+            if count == args.patience: 
+                print('Early stopping at epoch {}'.format(epoch), flush=True)
+                break
+        
         
     path_temp = path_save + f'/term{i}'
     os.makedirs(path_temp, exist_ok=True)
