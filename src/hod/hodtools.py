@@ -205,8 +205,7 @@ def get_power(mesh, kmin=0.0, dk=None):
 def get_power_rsdwedges(mesh, Nmu=10, kmin=0.0, dk=None):
     ps = FFTPower(mesh, mode='2d', Nmu=Nmu, kmin=kmin, dk=dk).power.data
 
-    k, p = ps['k'], ps['power'].real[:, 5:]
-    hod['Position'] = hod['Position'] - hod['VelocityOffset']*los
+    k, p = ps['k'], ps['power'].real[:, Nmu//2:]
     
     return k, p
 

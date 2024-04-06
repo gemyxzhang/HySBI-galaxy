@@ -6,6 +6,21 @@ from scipy.interpolate import InterpolatedUnivariateSpline
 import json
 
 
+def set_seed(seed: int = 0) -> None:
+    """
+    set seed so that results are fully reproducible
+    """
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed(seed)
+
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+
+    os.environ["PYTHONHASHSEED"] = str(seed)
+    print(f"Random seed: {seed}")
+    
+
 class BoltzNet(nn.Module):
 
     def __init__(self, k, d_in=5, d_out=500, nhidden=1000, log_it=True, loc=0., scale=1.):

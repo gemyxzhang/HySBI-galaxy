@@ -51,15 +51,15 @@ def compute_pk_jax(coeffs, k, t):
             +4e4*jnp.outer(a0,k**2.)
     
 
-def bias_prior_jax(b, nbar=None): 
+def bias_prior_jax(b, nbar): 
     lpr = 0
     lpr = device_put(lpr)
     
     b1, b2, bG2, bGamma3, cs, Pshot, a0 = device_put(b) 
     
-    lpr += jscipy.stats.uniform.logpdf(b1, 0, 4)
-    lpr += jscipy.stats.norm.logpdf(b2, loc=0., scale=1.)
-    lpr += jscipy.stats.norm.logpdf(bG2, loc=0., scale=1.)
+    lpr += jscipy.stats.uniform.logpdf(b1, 0, 6)
+    lpr += jscipy.stats.norm.logpdf(b2, loc=0., scale=2.)
+    lpr += jscipy.stats.norm.logpdf(bG2, loc=0., scale=2.)
     lpr += jscipy.stats.norm.logpdf(bGamma3, loc=0., scale=2.)
     lpr += jscipy.stats.norm.logpdf(cs, loc=0, scale=30)
     if nbar is None: lpr += jscipy.stats.uniform.logpdf(Pshot, loc=0, scale=30000)
@@ -77,13 +77,13 @@ def log_prob_like_minimize_jax(biases, cov, k_obs, p_obs, k_theory, p_term, nbar
 
 def bias_prior_sample(n, b1_fid=None, nbar=None):
     if b1_fid is None: 
-        b1 = uniform(1, 3).rvs((n,1))
+        b1 = uniform(1, 4).rvs((n,1))
     else: b1 = b1_fid[:n]
     b2 = norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).rvs((n,1))
     bG2 = norm(loc=-2./7.*(b1-1), scale=1.).rvs((n,1))
     bGamma3 = norm(loc=23.*(b1-1.)/42., scale=1.).rvs((n,1))
     cs = norm(loc=0, scale=30).rvs((n,1))
-    if nbar is None: Pshot = uniform(0, 20000).rvs((n,1))
+    if nbar is None: Pshot = uniform(0, 30000).rvs((n,1))
     else: Pshot = norm(1/nbar, 0.2/nbar).rvs((n,1))
     a0 = norm(loc=0, scale=4).rvs((n,1))
     
@@ -103,13 +103,13 @@ print(f'Loading data from {args.load_dir}', flush=True)
 # load theory power spectra 
 if args.simtype == 'LHC':
     print('Loading LHC theory power spectra terms...', flush=True)
-    dataset = np.load('/n/home02/gemzhang/Storage/quijote/eft_spectra_quijote_lh_real_bias.npz')
+    dataset = np.load('/n/home02/gemzhang/Storage/quijote/eft_spectra_quijote_lh_real_bias_z05.npz')
     k_theory = device_put(dataset['k_arr'])
     p_terms = dataset['emulator_grids'] 
     valid_inds = np.arange(len(p_terms))[np.sum(np.isnan(p_terms), axis=(1,2)) == 0]
 else:
     print('Loading fiducial theory power spectra terms...', flush=True)
-    dataset = np.load('/n/home02/gemzhang/Storage/quijote/eft_spectra_quijote_lh_real_bias_fiducial.npz')
+    dataset = np.load('/n/home02/gemzhang/Storage/quijote/eft_spectra_quijote_lh_real_bias_fiducial_z05.npz')
     k_theory = device_put(dataset['k_arr'])
     p_term = device_put(dataset['emulator_grids'][0]) 
 
