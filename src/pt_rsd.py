@@ -23,6 +23,16 @@ n_target = 1/5e-4 # target number of galaxies
 
 
 def compute_pk_rsd(coeffs, k_arr, t, fz): 
+    '''
+    Args:
+    coeffs : np.array, shape (n, 11) or (11,), bias parameters
+    k_arr : np.array, shape (n_k,), wavenumbers
+    t : np.array, shape (n_terms,), theory terms
+    fz : float, growth rate f(z)
+
+    Returns:
+    P0, P2, P4 : np.arrays, shape (n, n_k), power spectra at each k
+    '''
     if np.shape(coeffs)[-1] != 11: 
         print(f'requires 11 bias parameters but only {np.shape(coeffs)[-1]} are given.')
         raise ValueError
@@ -62,7 +72,7 @@ def compute_pk_rsd(coeffs, k_arr, t, fz):
     return P0, P2, P4
 
 
-def bias_prior_sample(n, b1_fid=None, nbar=None):
+def bias_prior_sample(n, b1_fid=None, nbar=None, partial=False):
     '''
     Args:
     n : int, number of samples to draw
@@ -72,12 +82,13 @@ def bias_prior_sample(n, b1_fid=None, nbar=None):
     Returns:
     biases : np.array, shape (n, 7), samples of bias parameters
     '''
-    if b1_fid is None: 
-        b1 = uniform(1, 3).rvs((n,1))
-    else: b1 = b1_fid[:n]
-    b2 = norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).rvs((n,1))
-    bG2 = norm(loc=-2./7.*(b1-1), scale=1.).rvs((n,1))
-    bGamma3 = norm(loc=23.*(b1-1.)/42., scale=1.).rvs((n,1))
+    if not partial:
+        if b1_fid is None: 
+            b1 = uniform(1, 3).rvs((n,1))
+        else: b1 = b1_fid[:n]
+        b2 = norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).rvs((n,1))
+        bG2 = norm(loc=-2./7.*(b1-1), scale=1.).rvs((n,1))
+        bGamma3 = norm(loc=23.*(b1-1.)/42., scale=1.).rvs((n,1))
 
     if nbar is None: 
         Pshot = uniform(0, 10000).rvs((n,1))
@@ -93,7 +104,10 @@ def bias_prior_sample(n, b1_fid=None, nbar=None):
     if nbar is None: a2 = norm(loc=0, scale=1).rvs((n,1))
     else: a2 = norm(loc=0, scale=1/nbar/n_target).rvs((n,1))
 
-    return np.hstack((b1, b2, bG2, bGamma3, b4, c0, c2, c4, Pshot, a0, a2))
+    if partial: 
+        return np.hstack((b4, c0, c2, c4, Pshot, a0, a2))
+    else:
+        return np.hstack((b1, b2, bG2, bGamma3, b4, c0, c2, c4, Pshot, a0, a2))
 
 
 def bias_prior(b, nbar=None): 
@@ -103,7 +117,6 @@ def bias_prior(b, nbar=None):
     lpr += uniform(1, 3).logpdf(b1)
     lpr += norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).logpdf(b2)
     lpr += norm(loc=-2./7.*(b1-1), scale=1.).logpdf(bG2)
-    #lpr += norm(loc=0, scale=1.).rvs() + norm(loc=0, scale=1.).rvs()
     lpr += norm(loc=23.*(b1-1.)/42., scale=1.).logpdf(bGamma3)
 
     lpr += norm(loc=0, scale=30).logpdf(c0)
@@ -122,19 +135,20 @@ def bias_prior(b, nbar=None):
     return lpr
 
 def cov_rsd(p0, p2, p4, nkmodes): 
-    cov00 = np.diag(2*(p0**2 + 1/5*p2**2 + 1/9*p4**2)/nkmodes)
-    cov02 = np.diag(2*(2*p0*p2 + 2/7*p2**2 + 4/7*p2*p4 + 100/693*p4**2)/nkmodes)
-    cov04 = np.diag(2*(18/35*p2**2 + 2*p0*p4 + 40/77*p2*p4 + 162/1001*p4**2)/nkmodes)
-    cov22 = np.diag(2*(5*p0**2 + 20/7*p0*p2 + 20/7*p0*p4 + 15/7*p2**2 + 120/77*p2*p4 + 8945/9009*p4**2)/nkmodes)
-    cov24 = np.diag(2*(36/7*p0*p2 + 200/77*p0*p4 + 108/77*p2**2 + 3578/1001*p2*p4 + 900/1001*p4**2)/nkmodes)
-    cov44 = np.diag(2*(9*p0**2 + 360/77*p0*p2 + 2916/1001*p0*p4 + 16101/5005*p2**2 + 3240/1001*p2*p4 + 42849/17017*p4**2)/nkmodes)
-    
+    nkbins = len(p0)
+    cov00 = np.eye(nkbins)*(2*(p0**2 + 1/5*p2**2 + 1/9*p4**2)/nkmodes)[..., None, :]
+    cov02 = np.eye(nkbins)*(2*(2*p0*p2 + 2/7*p2**2 + 4/7*p2*p4 + 100/693*p4**2)/nkmodes)[..., None, :]
+    cov04 = np.eye(nkbins)*(2*(18/35*p2**2 + 2*p0*p4 + 40/77*p2*p4 + 162/1001*p4**2)/nkmodes)[..., None, :]
+    cov22 = np.eye(nkbins)*(2*(5*p0**2 + 20/7*p0*p2 + 20/7*p0*p4 + 15/7*p2**2 + 120/77*p2*p4 + 8945/9009*p4**2)/nkmodes)[..., None, :]
+    cov24 = np.eye(nkbins)*(2*(36/7*p0*p2 + 200/77*p0*p4 + 108/77*p2**2 + 3578/1001*p2*p4 + 900/1001*p4**2)/nkmodes)[..., None, :]
+    cov44 = np.eye(nkbins)*(2*(9*p0**2 + 360/77*p0*p2 + 2916/1001*p0*p4 + 16101/5005*p2**2 + 3240/1001*p2*p4 + 42849/17017*p4**2)/nkmodes)[..., None, :]
+
     cov = np.block([[cov00, cov02, cov04], [cov02.T, cov22, cov24], [cov04.T, cov24.T, cov44]])
     
     return cov
 
 
-def bias_like_rsd(biases, p_terms, k, k_obs, n_modes, p_obs, fz): 
+def bias_like_rsd(biases, p_terms, k, k_obs, n_modes, p_obs, cov_inv, fz): 
     if len(p_obs) == 3: 
         p_obs = jnp.concatenate(p_obs, axis=-1)
 
@@ -149,18 +163,16 @@ def bias_like_rsd(biases, p_terms, k, k_obs, n_modes, p_obs, fz):
     
     p_preds = np.array(p_preds)
 
-    cov = cov_rsd(p0, p2, p4, n_modes)
-    cov_inv = np.linalg.inv(cov) 
     pdiff = p_obs - p_preds
-    lp = 0.5*np.log(np.linalg.det(cov)) - 1/2*(pdiff @ cov_inv @ pdiff) 
-    #lp = -1/2*np.sum((np.concatenate((p0, p2, p4), axis=-1) - p_obs)**2/n_modes, axis=1)
+    #lp = -0.5*np.linalg.slogdet(cov)[1] - 1/2*np.diag(pdiff @ cov_inv @ pdiff.T)
+    lp = -1/2*np.diag(pdiff @ cov_inv @ pdiff.T)
     
     return lp
 
 
-def log_prob_bias_rsd(biases, p_terms, k, k_obs, n_modes, p_obs, fz, nbar=None):
+def log_prob_bias_rsd(biases, p_terms, k, k_obs, n_modes, p_obs, cov_inv, fz, nbar=None, biases_field=None):
     lpr = bias_prior(biases.T, nbar=nbar)
-    lp = bias_like_rsd(biases, p_terms, k, k_obs, n_modes, p_obs, fz)
+    lp = bias_like_rsd(biases, p_terms, k, k_obs, n_modes, p_obs, cov_inv, fz)
         
     return lp + lpr
 
@@ -176,7 +188,7 @@ def log_prior(theta, prior, nbar=None):
     return lprior
 
 
-def log_like(theta, k, k_obs, p_obs, cov, models, device='cuda'): 
+def log_like(theta, k_obs, p_obs, cov, fz, models, device='cuda'): 
     cosmop, biasp = theta[:, :5], theta[:, 5:]
     cosmop = torch.from_numpy(cosmop.astype(np.float32)).to(device)
     
@@ -185,17 +197,19 @@ def log_like(theta, k, k_obs, p_obs, cov, models, device='cuda'):
         m_fn = m.interp(cosmop)
         terms.append(np.array([f(k_obs) for f in m_fn])) 
 
-    p_pred = compute_pk_rsd(biasp, k_obs, terms)
+    p_pred = compute_pk_rsd(biasp, k_obs, terms, fz)
 
-    lp = -0.5*np.sum((p_pred - p_obs)**2/cov, axis=-1)
+    cov_inv = np.linalg.inv(cov) 
+    pdiff = p_obs - p_pred
+    lp = -0.5*np.log(np.linalg.det(cov)) - 1/2*(pdiff @ cov_inv @ pdiff) 
         
     return lp 
 
 
-def log_prob(theta, k, k_obs, p_obs, cov, models, prior, nbar=None, device='cuda'):    
+def log_prob(theta, k_obs, p_obs, cov, fz, models, prior, nbar=None, device='cuda'):    
     lprior = log_prior(theta, prior, nbar=nbar)
     
-    lp = log_like(theta, k, k_obs, p_obs, cov, models, device=device)
+    lp = log_like(theta, k_obs, p_obs, cov, fz, models, device=device)
 
     return lp + lprior 
 
@@ -226,7 +240,7 @@ def bias_prior_rsd_jax(b, nbar):
     return lpr
 
 
-def log_prob_like_minimize_rsd_jax(biases, cov, k_obs, p_obs, k_theory, p_term, nbar, fz): 
+def log_prob_like_minimize_rsd_jax(biases, cov_inv, k_obs, p_obs, k_theory, p_term, nbar, fz): 
     if len(p_obs) == 3: 
         p_obs = jnp.concatenate(p_obs, axis=-1)
 
@@ -235,9 +249,10 @@ def log_prob_like_minimize_rsd_jax(biases, cov, k_obs, p_obs, k_theory, p_term, 
     p2 = jnp.interp(k_obs, k_theory, p2)
     p4 = jnp.interp(k_obs, k_theory, p4)
     
-    cov_inv = jnp.linalg.inv(cov)
+    #cov_inv = jnp.linalg.inv(cov)
     pdiff = p_obs - jnp.concatenate((p0, p2, p4), axis=-1)
-    lp = -0.5*jnp.log(jnp.linalg.det(cov)) + pdiff @ cov_inv @ pdiff - bias_prior_rsd_jax(biases, nbar=nbar)
+    #lp = 0.5*jnp.linalg.slogdet(cov)[1] + 0.5*pdiff @ cov_inv @ pdiff - bias_prior_rsd_jax(biases, nbar=nbar)
+    lp = 0.5*pdiff @ cov_inv @ pdiff - bias_prior_rsd_jax(biases, nbar=nbar)
     return lp
 
 lp_jit = jit(log_prob_like_minimize_rsd_jax)
@@ -280,8 +295,10 @@ class pt:
         p_term = self.grid[isim]
         p_obs = [p[(k_obs<self.kmax)*(k_obs>self.kmin)] for p in p_obs]
         nkmodes = nkmodes[(k_obs<self.kmax)*(k_obs>self.kmin)]
-        print(len(k_obs))
         k_obs = k_obs[(k_obs<self.kmax)*(k_obs>self.kmin)]
+
+        cov = sampler_kwargs.get('cov', cov_rsd(p_obs[0], p_obs[1], p_obs[2], nkmodes))
+        cov_inv = np.linalg.inv(cov)
         
         if sampler == 'emcee': 
         
@@ -291,7 +308,7 @@ class pt:
             
             theta0 = bias_prior_sample(nwalkers, nbar=nbar)
             sampler_bias = emcee.EnsembleSampler(nwalkers, ndim, log_prob_bias_rsd, vectorize=True, 
-                                                 args=(p_term, self.k, k_obs, nkmodes, p_obs, nbar, fz))
+                                                 args=(p_term, self.k, k_obs, nkmodes, p_obs, cov_inv, fz, nbar))
             
             start = time.time()
             sampler_bias.run_mcmc(theta0, nsteps + burn_in, progress=True)
@@ -309,17 +326,16 @@ class pt:
         elif sampler == 'scipy': 
 
             inits = bias_prior_sample(sampler_kwargs['nwalkers'], nbar=nbar)
-            cov = sampler_kwargs.get('cov', cov_rsd(p_obs[0], p_obs[1], p_obs[2], nkmodes))
             llks, fits = [], []
             # do multiple fits with diff initializations 
             for binit in inits: 
                 res = minimize(lp_jit, 
                                 binit, 
-                                args=(cov, k_obs, p_obs, self.k, p_term, None, fz), #nbars[ihod]), 
+                                args=(cov_inv, k_obs, p_obs, self.k, p_term, nbar, fz), #nbars[ihod]), 
                                 jac=lp_grad, 
                                 method=sampler_kwargs['method'])
                 fits.append(res.x)
-                llks.append(lp_jit(res.x, cov, k_obs, p_obs, self.k, p_term, None, fz))
+                llks.append(lp_jit(res.x, cov, k_obs, p_obs, self.k, p_term, nbar, fz))
 
             # sort fits and llks by llks
             sorted_inds = np.argsort(llks)
@@ -331,14 +347,14 @@ class pt:
     def get_cov(self, isim, b_estimate=None, nbar=None, n_avg=500, data_obs=None, sampler=None, verbose=True, **sampler_kwargs): 
         if b_estimate is None: 
             if data_obs is None: 
-                raise ValueError('please provide data_obs including p_obs, k_obs, nkmodes')
+                raise ValueError('please provide data_obs including p_obs, k_obs, nkmodes, fz')
             if sampler is None or sampler_kwargs is None: 
                 raise ValueError('please provide sampler args')
         else: 
             if data_obs is None: 
-                raise ValueError('please provide data_obs including k_obs, nkmodes')
+                raise ValueError('please provide data_obs including k_obs, nkmodes, fz')
         
-        k_obs, nkmodes = data_obs['k_obs'], data_obs['nkmodes']
+        k_obs, nkmodes, fz = data_obs['k_obs'], data_obs['nkmodes'], data_obs['fz']
         nkmodes = nkmodes[(k_obs<self.kmax)*(k_obs>self.kmin)]
         k_obs = k_obs[(k_obs<self.kmax)*(k_obs>self.kmin)]
         
@@ -347,11 +363,13 @@ class pt:
         if b_estimate is None: 
             if verbose: print(f'Averaging over {n_avg} bias samples to estimate bias parameters...') 
             b_samples = self.estimate_bias(isim, data_obs, sampler=sampler, nbar=nbar, **sampler_kwargs)
-            b_estimate = np.mean(b_samples[np.random.choice(range(len(b_samples)), n_avg)], axis=0)
+            if n_avg > len(b_samples): n_avg = len(b_samples)
+            b_estimate = np.mean(b_samples[np.random.choice(range(len(b_samples)), n_avg, replace=False)], axis=0)
             
-        pk_theory = InterpolatedUnivariateSpline(self.k, compute_pk_rsd(b_estimate, self.k, p_term))
+        p_ell = compute_pk_rsd(b_estimate, self.k, p_term, fz)
+        pk_theory = [InterpolatedUnivariateSpline(self.k, p)(k_obs) for p in p_ell]
         
-        return k_obs, 2*pk_theory(k_obs)**2/nkmodes
+        return k_obs, cov_rsd(pk_theory[0], pk_theory[1], pk_theory[2], nkmodes)
       
             
             
