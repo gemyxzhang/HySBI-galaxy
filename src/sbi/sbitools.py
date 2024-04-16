@@ -124,13 +124,13 @@ def split_index(idxpath, n, test_frac, seed):
     return train, test 
 
     
-def test_train_split(x, y, train_size_frac=0.8, random_state=0, reshape=True, retindex=False):
+def test_train_split(x, y, train_size_frac=0.8, random_state=0, counts=None, reshape=True, retindex=False):
     '''
     Split the data into test and training dataset
     '''
 
     idxpath = '/n/home02/gemzhang/repos/HySBI-galaxy/analysis/'
-    n = x.shape[0]
+    n = len(counts) if counts is not None else x.shape[0]
     test_frac = 1 - train_size_frac
     fname = f"N{n}-f{test_frac:0.2f}-S{random_state}"
 
@@ -147,6 +147,13 @@ def test_train_split(x, y, train_size_frac=0.8, random_state=0, reshape=True, re
         print("Generate splits now and save them")
         train_id, test_id = split_index(idxpath, n, test_frac, random_state)
  
+    if counts is not None:
+        mask_train, mask_test = np.array([False]*len(counts)), np.array([False]*len(counts))
+        mask_train[train_id] = True
+        mask_test[test_id] = True 
+        train_id = np.repeat(mask_train, counts, axis=0)
+        test_id = np.repeat(mask_test, counts, axis=0)
+
     data = namedtuple("data", ["trainx", "trainy", "testx", "testy"])
     data.tidx = [train_id, test_id]
     data.trainx = x[train_id]
@@ -324,8 +331,8 @@ def sbi(trainx, trainy, prior, alg, savepath=None, model_embed=torch.nn.Identity
 
 
 #############
-def analysis(cfgd, cfgm, features, params, verbose=True):
-    data = test_train_split(features, params, train_size_frac=cfgd.train_fraction)
+def analysis(cfgd, cfgm, features, params, counts=None, verbose=True):
+    data = test_train_split(features, params, counts=counts, train_size_frac=cfgd.train_fraction)
 
     ### Standaradize
     scaler = None
