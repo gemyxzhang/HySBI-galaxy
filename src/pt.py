@@ -126,7 +126,7 @@ def log_prior(theta, prior, nbar=None):
     return lprior
 
 
-def log_like(theta, k, k_obs, p_obs, cov, models, device='cuda'): 
+def log_like(theta, k_obs, p_obs, cov_inv, models, device='cuda'): 
     cosmop, biasp = theta[:, :5], theta[:, 5:]
     cosmop = torch.from_numpy(cosmop.astype(np.float32)).to(device)
     
@@ -137,7 +137,9 @@ def log_like(theta, k, k_obs, p_obs, cov, models, device='cuda'):
 
     p_pred = compute_pk(biasp, k_obs, terms)
 
-    lp = -0.5*np.sum((p_pred - p_obs)**2/cov, axis=-1)
+    pdiff = p_obs - p_pred
+    lp = -1/2*(pdiff @ cov_inv @ pdiff.T).diagonal()
+    #lp = -0.5*np.sum((p_pred - p_obs)**2/cov, axis=-1)
         
     return lp 
 

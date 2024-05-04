@@ -78,6 +78,7 @@ def bias_prior_sample(n, b1_fid=None, nbar=None, partial=False):
     n : int, number of samples to draw
     b1_fid : float, fiducial value of b1; if None, draw from uniform(1, 3)
     nbar : float, number density of galaxies; if None, draw from uniform(0, 20000)
+    partial : bool, if True, do not draw the bias parameters b1, b2, bG2, bGamma3 
 
     Returns:
     biases : np.array, shape (n, 7), samples of bias parameters
@@ -202,17 +203,18 @@ def log_like(theta, k_obs, p_obs, cov_inv, fz, models, device='cuda'):
         terms.append(np.array([f(k_obs) for f in m_fn])) 
 
     p_pred = compute_pk_rsd(biasp, k_obs, terms, fz)
+    p_pred = np.concatenate([*p_pred], axis=-1)
 
     pdiff = p_obs - p_pred
-    lp = -1/2*(pdiff @ cov_inv @ pdiff.T)
-        
+    lp = -1/2*np.diag(pdiff @ cov_inv @ pdiff.T)
     return lp 
 
 
-def log_prob(theta, k_obs, p_obs, cov, fz, models, prior, nbar=None, device='cuda'):    
+def log_prob(theta, k_obs, p_obs, cov_inv, fz_model, models, prior, nbar=None, device='cuda'):    
+    fz = fz_model.predict(torch.from_numpy(theta[:, :5].astype(np.float32)).to(device))
     lprior = log_prior(theta, prior, nbar=nbar)
     
-    lp = log_like(theta, k_obs, p_obs, cov, fz, models, device=device)
+    lp = log_like(theta, k_obs, p_obs, cov_inv, fz, models, device=device)
 
     return lp + lprior 
 
