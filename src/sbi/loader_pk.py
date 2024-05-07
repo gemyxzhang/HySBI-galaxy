@@ -9,10 +9,9 @@ import pickle
 def k_cuts(args, pk, k=None, verbose=True):
     #if k is None:
         #k = np.load('/mnt/ceph/users/cmodi/contrastive/data/k-256.npy')
-    ikmin = np.where(k>args.kmin)[0][0]
-    ikmax = np.where(k>args.kmax)[0][0]
-    pk = pk[..., ikmin:ikmax]
-    k = k[ikmin:ikmax]
+    condition = (k > args.kmin) & (k < args.kmax)
+    pk = pk[..., condition]
+    k = k[condition]
     if verbose: print("pk shape after k-cuts : ", pk.shape)
     return k, pk
 
@@ -51,22 +50,47 @@ def process_pk(args, k, pk, verbose=True):
     k, pk = k_cuts(args, pk, k, verbose=verbose)
     # Normalize at large scales
     pk = normalize_amplitude(args, pk, verbose=verbose)
+
+    if args.pktype == 'rsd': 
+        pk = pk.reshape((*pk.shape[:-2], -1))  # concatenate multipoles 
     
     return k, pk, offset
 
 
-def lh_features(args, verbose=True, dk=1):
-    if dk != 1: #factor which with bin-width for 1Gpc/h is multiplied, default is 1
-        pk = np.array([np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07-dk{dk:n}/' + f'{i:04d}/power.npy') for i in range(2000)])
-        k = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07-dk{dk:n}/0000/k.npy')
-    else:
-        #pk = np.load('/mnt/ceph/users/cmodi/Quijote/latin_hypercube_HR/matter/N0256/pk.npy')
-        pk = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{i:04d}/power.npy') for i in range(2000)])
-        k = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/0000/k.npy')
-   
+def lh_features(args, masks_ngal, verbose=True, dk=1):
+    assert args.pktype in ['real', 'rsd'], "pktype must be either 'real' or 'rsd'"
+    filename = 'power.npy' if args.pktype == 'real' else 'power_ell.npy'
+
+    pk = [] 
+    for i in range(2000): 
+        pk_temp = np.load(args.path + f'/{i:04d}/{filename}')[masks_ngal[i]]
+        pk += list(pk_temp)
+    pk = np.array(pk)
+
+    k = np.load(args.path + '/0000/k.npy')
+
+    if args.pktype == 'rsd': pk = pk.swapaxes(-1, -2)  # power_ell saved with shape nhod x nkbins x 3 
+    '''
+    if pktype == 'real': 
+        if dk != 1: #factor which with bin-width for 1Gpc/h is multiplied, default is 1
+            pk = np.array([np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07-dk{dk:n}/' + f'{i:04d}/power.npy') for i in range(2000)])
+            k = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07-dk{dk:n}/0000/k.npy')
+        else:
+            #pk = np.load('/mnt/ceph/users/cmodi/Quijote/latin_hypercube_HR/matter/N0256/pk.npy')
+            pk = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{i:04d}/power.npy') for i in range(2000)])
+            k = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/0000/k.npy')
+    
+    elif pktype == 'rsd':
+        if dk != 1: #factor which with bin-width for 1Gpc/h is multiplied, default is 1
+            pk = np.array([np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07-dk{dk:n}/' + f'{i:04d}/power_ell.npy').T for i in range(2000)])
+            k = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07-dk{dk:n}/0000/k.npy')
+        else:
+            pk = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{i:04d}/power_ell.npy').T for i in range(2000)])
+            k = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/0000/k.npy')
+    '''
     if verbose: print("Loaded power spectrum data with shape : ", pk.shape)
 
-    return process_pk(args, k, pk, verbose)    
+    return process_pk(args, k, pk, verbose)       
 
 
 
@@ -77,12 +101,28 @@ def cosmolh_params():
     return cosmo_params
 
 
-def hod_params():
+def hod_params(args, masks_ngal):
     
-    hodps = np.array([np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{i:04d}/hodp.npy') for i in range(2000)])
+    hodps = [] 
+    for i in range(2000): 
+        hodps_temp = np.load(args.path + f'/{i:04d}/hodp.npy')[masks_ngal[i]]
+        hodps += list(hodps_temp)
+    #hodps = np.array([np.load(args.path + f'/{i:04d}/hodp.npy')[masks_ngal[i]] for i in range(2000)])
     
-    return hodps 
+    return np.array(hodps) 
 
+def get_ngal_masks(args): 
+    ngalmin, ngalmax = args.ngalmin, args.ngalmax
+    if os.path.exists(args.path + f'mask_ngal{ngalmin:.1E}to{ngalmax:.1E}.npy'): 
+        masks_ngal = np.load(args.path + f'mask_ngal{ngalmin:.1E}to{ngalmax:.1E}.npy')
+    else: 
+        masks_ngal = [] 
+        for i in range(2000): 
+            ngals = np.load(f'{args.path}/{i:04d}/gals.npy')[:, 0]
+            is_in_ngal_range = (ngals > ngalmin) & (ngals < ngalmax)
+            masks_ngal.append(is_in_ngal_range)
+        np.save(args.path + f'mask_ngal{ngalmin:.1E}to{ngalmax:.1E}.npy', masks_ngal)
+    return masks_ngal
 
 def loader(args, return_k=False, dk=1):
     """
@@ -91,9 +131,10 @@ def loader(args, return_k=False, dk=1):
     Offset multipoles with a random constant amplitude scaled with offset_amp.
     """
     
-    k, features, offset = lh_features(args, dk=dk)
+    masks_ngal = get_ngal_masks(args)
+    k, features, offset = lh_features(args, masks_ngal=masks_ngal, dk=dk)
     params = cosmolh_params()
-    hodps = hod_params() 
+    hodps = hod_params(args, masks_ngal) 
     nhodp = hodps.shape[-1]
     #hodps = sbitools.minmax(hodps.reshape(-1, nhodp), log_transform=False)[0]  # shape (#cosmo x #hod_percosmo, #hod params)
     hodps = sbitools.minmax(hodps, log_transform=False)[0]
@@ -103,9 +144,10 @@ def loader(args, return_k=False, dk=1):
         params = np.concatenate([params, offset], axis=-1)
         print("Params shape after adding offset: ", params.shape)
         
-    params = np.tile(params[:,None,:], (1, len(features[0]), 1)) 
+    #params = np.tile(params[:,None,:], (1, len(features[0]), 1)) 
     #params = np.repeat(params, len(features[0]), axis=0)    # account for multiple samples for each param 
     #features = features.reshape([np.prod(features.shape[:-1]), features.shape[-1]])  # flatten all but last dimension 
+    params = np.repeat(np.array(params), masks_ngal.sum(axis=1), axis=0)
     params = np.concatenate([params, hodps], axis=-1)
     
     if return_k:
@@ -118,7 +160,7 @@ def loader(args, return_k=False, dk=1):
 def folder_path(cfgd, verbose=True):
     cuts = cfgd['datacuts']
     run = cfgd['analysis']
-    analysis_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/networks/{run['alg']}/"
+    analysis_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/networks/{run['alg']}/{run['pktype']}/"
     
     #folder name is decided by data-cuts imposed
     folder = ''
