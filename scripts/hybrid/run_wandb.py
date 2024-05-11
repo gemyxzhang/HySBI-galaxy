@@ -29,7 +29,7 @@ os.system(f'cp {config_data} {cfgd.model_path}')
 
 
 #############
-features, params = loader.loader(cfgd)
+features, params, counts = loader.loader(cfgd)
 
 #####
 #############
@@ -47,7 +47,7 @@ def train_sweep(config=None):
         cfgm.model_path = f"{cfgd.model_path}/{run.name}/"
         os.makedirs(cfgm.model_path, exist_ok=True)
 
-        data, posterior, inference, summary = sbitools.analysis(cfgd, cfgm, features, params, verbose=False)
+        data, posterior, inference, summary = sbitools.analysis(cfgd, cfgm, features, params, counts=counts, verbose=False)
 
         # Make the loss and optimizer
         for i in range(len(summary['train_log_probs'])):

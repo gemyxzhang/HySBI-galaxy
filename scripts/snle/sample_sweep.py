@@ -69,6 +69,11 @@ print("samples will be saved at : ", save_path, flush=True)
 sweepdict = sbitools.setup_sweepdict(cfg_path)
 cfg = sweepdict['cfg']
 
+masks_ngal = np.load(cfg.path + f'mask_ngal{cfg.ngalmin:.1E}to{cfg.ngalmax:.1E}.npy')
+
+if not masks_ngal[isim, ihod]: sys.exit(f"Simulation {isim} hod {ihod} not in ngal range.")
+else: idxsim = sum(masks_ngal.flat[:isim*len(masks_ngal[0])+ihod])
+
 print(f"Run analysis for LH {isim} hod {ihod}", flush=True)
 if args.summary == 'pk':
     if args.subdata:
