@@ -21,14 +21,25 @@ parser.add_argument('--simtype', type=str, default='LHC', choices=['LHC', 'fiduc
 parser.add_argument('--ninit', type=int, default=10, help='number of initial samples for each fitting')
 parser.add_argument('--method', type=str, default='BFGS', help='minimization method')
 parser.add_argument('--seed', type=int, default=0, help='random seed')
-parser.add_argument('--load_dir', type=str, default='/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/', help='directory to load data from')
+parser.add_argument('--load_dir', type=str, default='/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simgbighod/zheng07/', help='directory to load data from')
 parser.add_argument('--kmin', type=float, default=0.007, help='minimum k of pk to take for fitting')
 parser.add_argument('--kmax', type=float, default=0.2, help='maximum k of pk to take for fitting')
 parser.add_argument('--rewrite', action='store_true', help='rewrite existing files')
 parser.add_argument('--suffix', type=str, default='', help='suffix for saved files')
 args = parser.parse_args()
 
+n_target = 1/5e-4 # target number of galaxies per Mpc^3
+
 def bias_prior_jax(b, nbar, partial): 
+    '''
+    Args:
+    b (List): list of bias parameters
+    nbar (float): number density of galaxies
+    partial (bool): whether to fit only the EFT terms
+
+    Returns:
+    float: log prior probability of bias parameters
+    '''
     lpr = 0
     lpr = device_put(lpr)
     
@@ -40,13 +51,30 @@ def bias_prior_jax(b, nbar, partial):
         lpr += jscipy.stats.norm.logpdf(bG2, loc=0., scale=2.)
         lpr += jscipy.stats.norm.logpdf(bGamma3, loc=0., scale=2.)
     lpr += jscipy.stats.norm.logpdf(cs, loc=0, scale=30)
-    if nbar is None: lpr += jscipy.stats.uniform.logpdf(Pshot, loc=0, scale=30000)
-    else: lpr += jscipy.stats.norm.logpdf(Pshot, loc=1/nbar, scale=0.2/nbar)
-    lpr += jscipy.stats.norm.logpdf(a0, loc=0, scale=4)
+    if nbar is None: 
+        lpr += jscipy.stats.uniform.logpdf(Pshot, loc=0, scale=4)
+        lpr += jscipy.stats.norm.logpdf(a0, loc=0, scale=1)
+    else: 
+        lpr += jscipy.stats.norm.logpdf(Pshot, loc=1/nbar/n_target, scale=0.2/nbar/n_target)
+        lpr += jscipy.stats.norm.logpdf(a0, loc=0, scale=1/nbar/n_target)
     
     return lpr
 
 def log_prob_like_minimize_jax(biases, cov, k_obs, p_obs, k_theory, p_term, nbar, biases_field): 
+    '''
+    Args:
+    biases (List): list of bias parameters
+    cov (Array): covariance matrix of power spectrum
+    k_obs (Array): observed k values
+    p_obs (Array): observed power spectrum
+    k_theory (Array): theory k values
+    p_term (Array): theory power spectrum terms
+    nbar (float): number density of galaxies
+    biases_field (Array): field-level bias parameters
+
+    Returns:
+    float: negative log likelihood of bias parameters given data minus log prior probability
+    '''
     if biases_field is not None: 
         biases = jnp.concatenate((biases_field, biases), axis=-1)
     p_theory = compute_pk(biases, k_theory, p_term)
@@ -56,6 +84,16 @@ def log_prob_like_minimize_jax(biases, cov, k_obs, p_obs, k_theory, p_term, nbar
     return lp
 
 def bias_prior_sample(n, b1_fid=None, nbar=None, partial=False):
+    '''
+    Args:
+    n (int): number of samples to draw
+    b1_fid (Array): fiducial b1 values; default is None
+    nbar (float): number density of galaxies; default is None
+    partial (bool): whether to fit only the EFT terms; default is False
+
+    Returns:
+    Array: samples from prior distribution
+    '''
     if not partial:
         if b1_fid is None: 
             b1 = uniform(1, 4).rvs((n,1))
@@ -64,9 +102,12 @@ def bias_prior_sample(n, b1_fid=None, nbar=None, partial=False):
         bG2 = norm(loc=-2./7.*(b1-1), scale=1.).rvs((n,1))
         bGamma3 = norm(loc=23.*(b1-1.)/42., scale=1.).rvs((n,1))
     cs = norm(loc=0, scale=30).rvs((n,1))
-    if nbar is None: Pshot = uniform(0, 30000).rvs((n,1))
-    else: Pshot = norm(1/nbar, 0.2/nbar).rvs((n,1))
-    a0 = norm(loc=0, scale=4).rvs((n,1))
+    if nbar is None: 
+        Pshot = uniform(0, 3).rvs((n,1))
+        a0 = norm(loc=0, scale=1).rvs((n,1))
+    else: 
+        Pshot = norm(1/nbar/n_target, 0.2/nbar/n_target).rvs((n,1))
+        a0 = norm(loc=0, scale=1/nbar/n_target).rvs((n,1))
     
     if partial: return np.hstack((cs, Pshot, a0))
     else: return np.hstack((b1, b2, bG2, bGamma3, cs, Pshot, a0))
@@ -76,7 +117,7 @@ llikemin_jit = jit(log_prob_like_minimize_jax)
 llikemin_grad = jit(grad(log_prob_like_minimize_jax)) 
 
 
-set_seed(args.seed, torch=False)
+set_seed(args.seed, torch_seed=False)
 
 inds_field = [2, 0, 6, 3]
 
@@ -113,7 +154,7 @@ if args.simtype == 'fiducial':
 
 print(f'Fitting from k = {args.kmin} to {args.kmax}', flush=True) 
 
-b_filename = 'bias_pk_fits_partial' if args.partial else 'bias_pk_fits' 
+b_filename = 'biases_pk_real_partial' if args.partial else 'biases_pk_real_full' 
 
 # loop over simulations 
 for isim in range(args.id0, args.id1):
@@ -121,7 +162,7 @@ for isim in range(args.id0, args.id1):
         print(f"Sim {isim} theory terms are nan. Skipping...", flush=True)
         continue
     
-    if os.path.exists(f'{args.load_dir}/{isim:04d}/bias_fits{args.suffix}.npy') and not args.rewrite: 
+    if os.path.exists(f'{args.load_dir}/{isim:04d}/{b_filename}{args.suffix}.npy') and not args.rewrite: 
         print(f"Sim {isim} already exists. Skipping...", flush=True)
         continue
     else:
@@ -145,11 +186,11 @@ for isim in range(args.id0, args.id1):
             for binit in inits: 
                 res = minimize(llikemin_jit, 
                                 binit, 
-                                args=(cov, k_obs, pobs, k_theory, p_term, None, b_field), 
+                                args=(cov, k_obs, pobs, k_theory, p_term, nbars[ihod], b_field), 
                                 jac=llikemin_grad, 
                                 method=args.method)
                 fits.append(res.x)
-                llks.append(llikemin_jit(res.x, cov, k_obs, pobs, k_theory, p_term, None, b_field))
+                llks.append(llikemin_jit(res.x, cov, k_obs, pobs, k_theory, p_term, nbars[ihod], b_field))
 
             # sort fits and llks by llks
             sorted_inds = np.argsort(llks)
