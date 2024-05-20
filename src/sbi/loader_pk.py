@@ -66,7 +66,7 @@ def lh_features(args, masks_ngal, verbose=True, dk=1):
         pk_temp = np.load(args.path + f'/{i:04d}/{filename}')[masks_ngal[i]]
         pk += list(pk_temp)
     pk = np.array(pk)
-
+    if args.pktype == 'rsd': pk = pk[..., :args.ell//2+1]
     k = np.load(args.path + '/0000/k.npy')
 
     if args.pktype == 'rsd': pk = pk.swapaxes(-1, -2)  # power_ell saved with shape nhod x nkbins x 3 

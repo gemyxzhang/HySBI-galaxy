@@ -16,7 +16,7 @@ def k_cuts(args, pk, k, verbose=True):
     k = k[condition]
     # rsd case 
     if np.shape(pk)[-1] > len(condition): 
-        condition = np.tile(condition, 3)
+        condition = np.tile(condition, np.shape(pk)[-1]//len(condition))
     pk = pk[..., condition]
     
     if verbose: print("pk shape after k-cuts : ", pk.shape)
@@ -70,7 +70,7 @@ def _parse_pk_args(args, masks_ngal, type='sub'):
         pk_temp = np.load(path + f'/{i:04d}/{filename}')[masks_ngal[i]]
         pk += list(pk_temp)
     pk = np.array(pk)
-
+    if args.pktype == 'rsd': pk = pk[..., :args.ell//2+1]
     k = np.load(path + '/0000/k.npy')
     #pk = np.array([np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-splits{args.splits}-compensated-pad/zheng07/' + f'{i:04d}/power.npy') for i in range(2000)])
     #k = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-splits{args.splits}-compensated-pad/zheng07/0000/k.npy')
@@ -92,7 +92,8 @@ def lh_features(args, masks_ngal, seed=99, verbose=True):
             M = np.linalg.inv(np.mean(ms, 0))
         else: 
             m_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/analysis/PBC_matrix_rsd_f{args.splits}_kmin0.0063dk0.0063/"
-            ms = [np.load(m_path + f'M{i}.npy') for i in range(100)] 
+            ind_cut = (args.ell//2 + 1)*len(k)
+            ms = [np.load(m_path + f'M{i}.npy')[:ind_cut, :ind_cut] for i in range(100)] 
             M = np.linalg.inv(np.mean(ms, 0))
         print("Loaded PBC matrix with shape : ", M.shape)
 
@@ -259,7 +260,7 @@ def loader(args, return_k=False):
 def folder_path(cfgd, verbose=True):
     cuts = cfgd['datacuts']
     run = cfgd['analysis']
-    analysis_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/networks/hybrid/"
+    analysis_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/networks/hybrid/{run['pktype']}/"
     
     #folder name is decided by data-cuts imposed
     folder = ''

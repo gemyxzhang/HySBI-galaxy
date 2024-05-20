@@ -56,3 +56,22 @@ def loader(path, idx0=0, idx1=2000, simtype='LHC', ngal_bounds=None, filename='b
     else: 
         return hodps, biases
     
+
+def folder_path(args, analysis_path): 
+    '''
+    Set up the analysis path for the bias prior learning
+
+    Args: 
+    - args: argparse object (contains hod_cond, field, pktype, ngalmin, ngalmax, path)
+    - analysis_path: str (path to save the analysis results)
+
+    Returns:
+    - analysis_path: str (path to save the analysis results)
+    '''
+    
+    analysis_path += 'bias_hodpcp/' if args.hod_cond else 'bias_cp/'
+    analysis_path += f'fieldpk_{args.pktype}/' if args.field else f'pk_{args.pktype}/'
+    if args.pktype == 'rsd' and args.ell < 4: analysis_path += f'ell{args.ell}/'
+    analysis_path += '-'.join(os.path.dirname(args.path).split('/')[-2:]) + f'-ngal{args.ngalmin:.1E}to{args.ngalmax:.1E}'
+
+    return analysis_path

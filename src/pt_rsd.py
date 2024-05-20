@@ -85,7 +85,7 @@ def bias_prior_sample(n, b1_fid=None, nbar=None, partial=False):
     '''
     if not partial:
         if b1_fid is None: 
-            b1 = uniform(1, 3).rvs((n,1))
+            b1 = uniform(1, 5).rvs((n,1))
         else: b1 = b1_fid[:n]
         b2 = norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).rvs((n,1))
         bG2 = norm(loc=-2./7.*(b1-1), scale=1.).rvs((n,1))
@@ -116,7 +116,7 @@ def bias_prior(b, nbar=None, partial=False):
     b1, b2, bG2, bGamma3, b4, c0, c2, c4, Pshot, a0, a2 = b
     
     if not partial:
-        lpr += uniform(1, 3).logpdf(b1)
+        lpr += uniform(1, 5).logpdf(b1)
         lpr += norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).logpdf(b2)
         lpr += norm(loc=-2./7.*(b1-1), scale=1.).logpdf(bG2)
         lpr += norm(loc=23.*(b1-1.)/42., scale=1.).logpdf(bGamma3)
@@ -139,30 +139,38 @@ def bias_prior(b, nbar=None, partial=False):
 
 def cov_rsd(p0, p2, p4, nkmodes): 
     nkbins = len(p0)
+    if p4 is None: p4 = 0
+    if p2 is None: p2 = 0 
     cov00 = np.eye(nkbins)*(2*(p0**2 + 1/5*p2**2 + 1/9*p4**2)/nkmodes)[..., None, :]
-    cov02 = np.eye(nkbins)*(2*(2*p0*p2 + 2/7*p2**2 + 4/7*p2*p4 + 100/693*p4**2)/nkmodes)[..., None, :]
-    cov04 = np.eye(nkbins)*(2*(18/35*p2**2 + 2*p0*p4 + 40/77*p2*p4 + 162/1001*p4**2)/nkmodes)[..., None, :]
-    cov22 = np.eye(nkbins)*(2*(5*p0**2 + 20/7*p0*p2 + 20/7*p0*p4 + 15/7*p2**2 + 120/77*p2*p4 + 8945/9009*p4**2)/nkmodes)[..., None, :]
-    cov24 = np.eye(nkbins)*(2*(36/7*p0*p2 + 200/77*p0*p4 + 108/77*p2**2 + 3578/1001*p2*p4 + 900/1001*p4**2)/nkmodes)[..., None, :]
-    cov44 = np.eye(nkbins)*(2*(9*p0**2 + 360/77*p0*p2 + 2916/1001*p0*p4 + 16101/5005*p2**2 + 3240/1001*p2*p4 + 42849/17017*p4**2)/nkmodes)[..., None, :]
+    if type(p2) is not int:
+        cov02 = np.eye(nkbins)*(2*(2*p0*p2 + 2/7*p2**2 + 4/7*p2*p4 + 100/693*p4**2)/nkmodes)[..., None, :]
+        cov22 = np.eye(nkbins)*(2*(5*p0**2 + 20/7*p0*p2 + 20/7*p0*p4 + 15/7*p2**2 + 120/77*p2*p4 + 8945/9009*p4**2)/nkmodes)[..., None, :]
+        if type(p4) is not int: 
+            cov04 = np.eye(nkbins)*(2*(18/35*p2**2 + 2*p0*p4 + 40/77*p2*p4 + 162/1001*p4**2)/nkmodes)[..., None, :]
+            cov24 = np.eye(nkbins)*(2*(36/7*p0*p2 + 200/77*p0*p4 + 108/77*p2**2 + 3578/1001*p2*p4 + 900/1001*p4**2)/nkmodes)[..., None, :]
+            cov44 = np.eye(nkbins)*(2*(9*p0**2 + 360/77*p0*p2 + 2916/1001*p0*p4 + 16101/5005*p2**2 + 3240/1001*p2*p4 + 42849/17017*p4**2)/nkmodes)[..., None, :]
 
-    cov = np.block([[cov00, cov02, cov04], [cov02.T, cov22, cov24], [cov04.T, cov24.T, cov44]])
+            cov = np.block([[cov00, cov02, cov04], [cov02.T, cov22, cov24], [cov04.T, cov24.T, cov44]])
+        else: 
+            cov = np.block([[cov00, cov02], [cov02.T, cov22]])
+    else: 
+        cov = cov00
     
     return cov
 
 
 def bias_like_rsd(biases, p_terms, k, k_obs, p_obs, cov_inv, fz): 
-    if len(p_obs) == 3: 
+    if len(p_obs) != len(cov_inv): 
         p_obs = jnp.concatenate(p_obs, axis=-1)
 
-    p0, p2, p4 = compute_pk_rsd(biases, k, p_terms, fz)
+    ps_theory = compute_pk_rsd(biases, k, p_terms, fz)
 
     p_preds = []
-    for pp0, pp2, pp4 in zip(p0, p2, p4): 
-        temp0 = InterpolatedUnivariateSpline(k, pp0)
-        temp2 = InterpolatedUnivariateSpline(k, pp2)
-        temp4 = InterpolatedUnivariateSpline(k, pp4)
-        p_preds.append(np.concatenate((temp0(k_obs), temp2(k_obs), temp4(k_obs)), axis=-1))
+    for i in range(len(ps_theory[0])): 
+        p_temp = []
+        for j in range(int(len(cov_inv)//len(k_obs))): 
+            p_temp.append(InterpolatedUnivariateSpline(k, ps_theory[j][i])(k_obs))
+        p_preds.append(np.concatenate(p_temp, axis=-1))
     
     p_preds = np.array(p_preds)
 

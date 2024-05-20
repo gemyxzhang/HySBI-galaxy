@@ -23,6 +23,7 @@ parser.add_argument('--seed', type=int, default=0, help='random seed')
 parser.add_argument('--load_dir', type=str, default='/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/', help='directory to load data from')
 parser.add_argument('--kmin', type=float, default=0.007, help='minimum k of pk to take for fitting')
 parser.add_argument('--kmax', type=float, default=0.2, help='maximum k of pk to take for fitting')
+parser.add_argument('--ell', type=int, default=4, help='up to which ell to fit')
 parser.add_argument('--rewrite', action='store_true', help='rewrite existing files')
 parser.add_argument('--suffix', type=str, default='', help='suffix for saved files')
 args = parser.parse_args()
@@ -60,18 +61,18 @@ def bias_prior_jax(b, nbar, partial):
 
 
 def log_prob_like_minimize_jax(biases, cov_inv, k_obs, p_obs, k_theory, p_term, nbar, fz, biases_field): 
-    if len(p_obs) == 3: 
+    if len(p_obs) < len(k_obs): 
         p_obs = jnp.concatenate(p_obs, axis=-1)
 
     if biases_field is not None: 
         biases = jnp.concatenate((biases_field, biases), axis=-1)
 
-    p0, p2, p4 = compute_pk_rsd(biases, k_theory, p_term, fz)
-    p0 = jnp.interp(k_obs, k_theory, p0)
-    p2 = jnp.interp(k_obs, k_theory, p2)
-    p4 = jnp.interp(k_obs, k_theory, p4)
+    pells_theory = compute_pk_rsd(biases, k_theory, p_term, fz)
+    pells = [] 
+    for i in range(int(len(p_obs)//len(k_obs))): 
+        pells.append(jnp.interp(k_obs, k_theory, pells_theory[i]))
     
-    pdiff = p_obs - jnp.concatenate((p0, p2, p4), axis=-1)
+    pdiff = p_obs - jnp.concatenate(pells, axis=-1)
     lp = 0.5*pdiff @ cov_inv @ pdiff.T - bias_prior_jax(biases, nbar=nbar, partial=biases_field is not None)
     return lp
 
@@ -109,7 +110,7 @@ llikemin_jit = jit(log_prob_like_minimize_jax)
 llikemin_grad = jit(grad(log_prob_like_minimize_jax)) 
 
 
-set_seed(args.seed, torch=False)
+set_seed(args.seed, torch_seed=False)
 
 inds_field = [2, 0, 6, 3]
 
@@ -148,13 +149,14 @@ if args.simtype == 'fiducial':
 print(f'Fitting from k = {args.kmin} to {args.kmax}', flush=True) 
 
 b_filename = 'biases_pk_rsd_partial' if args.partial else 'biases_pk_rsd_full' 
+if args.ell < 4: b_filename += f'_ell{args.ell}'
 # loop over simulations 
 for isim in range(args.id0, args.id1):
     if args.simtype == 'LHC' and isim not in valid_inds:
         print(f"Sim {isim} theory terms are nan. Skipping...", flush=True)
         continue
     
-    if os.path.exists(f'{args.load_dir}/{isim:04d}/bias_fits{args.suffix}.npy') and not args.rewrite: 
+    if os.path.exists(f'{args.load_dir}/{isim:04d}/{b_filename}{args.suffix}.npy') and not args.rewrite: 
         print(f"Sim {isim} already exists. Skipping...", flush=True)
         continue
     else:
@@ -168,12 +170,14 @@ for isim in range(args.id0, args.id1):
 
         fits_sim, llks_sim = [], []
         for ihod in range(len(nbars)): 
-            pobs = device_put(p_obs[ihod].T)
+            pobs = device_put(p_obs[ihod].T)[:args.ell//2 + 1]
             b_field = device_put(biases_field[ihod]) if args.partial else None
             
             if args.simtype == 'LHC': 
-                cov = cov_rsd(pobs[0], pobs[1], pobs[2], nkmodes)
-                cov_inv = device_put(np.linalg.inv(cov)) 
+                if args.ell == 0: cov = cov_rsd(pobs[0], None, None, nkmodes)
+                elif args.ell == 2: cov = cov_rsd(pobs[0], pobs[1], None, nkmodes)
+                else: cov = cov_rsd(pobs[0], pobs[1], pobs[2], nkmodes)
+                cov_inv = device_put(np.linalg.inv(cov))
 
             # sample from prior 
             inits = bias_prior_sample(args.ninit, nbar=nbars[ihod], partial=b_field is not None)
@@ -183,11 +187,11 @@ for isim in range(args.id0, args.id1):
             for binit in inits: 
                 res = minimize(llikemin_jit, 
                                 binit, 
-                                args=(cov_inv, k_obs, pobs, k_theory, p_term, None, fz, b_field), 
+                                args=(cov_inv, k_obs, pobs, k_theory, p_term, nbars[ihod], fz, b_field), 
                                 jac=llikemin_grad, 
                                 method=args.method)
                 fits.append(res.x)
-                llks.append(llikemin_jit(res.x, cov_inv, k_obs, pobs, k_theory, p_term, None, fz, b_field))
+                llks.append(llikemin_jit(res.x, cov_inv, k_obs, pobs, k_theory, p_term, nbars[ihod], fz, b_field))
 
             # sort fits and llks by llks
             sorted_inds = np.argsort(llks)
