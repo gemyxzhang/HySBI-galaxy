@@ -34,7 +34,7 @@ parser.add_argument('--alpha', type=float, default=0.7, help='alpha, slope of sa
 parser.add_argument('--satfrac', type=float, default=0.2, help='satellite fraction')
 parser.add_argument('--nbar', type=float, default=0.0001, help='number density of galaxies')
 parser.add_argument('--abscatter', type=float, default=0.2, help='scatter of zheng_ab')
-parser.add_argument('--rewrite', type=int, default=0, help='rewrite files which already exist')
+parser.add_argument('--rewrite', action='store_true', help='rewrite files which already exist')
 #directory name
 parser.add_argument('--suffix', type=str, default="", help='suffix for parent folder with z and nnbar')
 parser.add_argument('--suffix2', type=str, default="", help='suffix for subfolder with model name')
@@ -52,7 +52,8 @@ dk = 2*np.pi/bs*args.dk
 ##
 data_dir = f'/n/home02/gemzhang/Storage/quijote/hod_arrays/'
 if args.simtype == 'fiducial': data_dir = data_dir + 'fiducial/'
-data_dir += f'z{int(zred*10):02d}-N{int(nbar/1e-4):04d}-{args.finder}/'
+#data_dir += f'z{int(zred*10):02d}-N{int(nbar/1e-4):04d}-{args.finder}/'
+data_dir += f'z{int(zred*10):02d}-{args.finder}/'
 if args.compensate: data_dir = data_dir[:-1] + '-compensated/' 
 if args.suffix != "": data_dir = data_dir[:-1] + '-%s/'%args.suffix
 os.makedirs(data_dir, exist_ok=True)
@@ -96,8 +97,8 @@ for isim in range(args.id0, args.id1):
     hsize = hmass.shape[0]
 
     #Setup HOD
-    mcut, m1 = hodtools.setup_hod(halos, nbar=nbar, satfrac=args.satfrac, bs=bs, alpha_fid=args.alpha)
-
+    #mcut, m1 = hodtools.setup_hod(halos, nbar=nbar, satfrac=args.satfrac, bs=bs, alpha_fid=args.alpha)
+    thetas_hod = hodtools.sample_HOD_simbig(m_hod, args.nhod, seed=isim*9999+args.seed)
 
     #
     ps, ngals, gals, pmus, pells, hods = [], [], [], [], [], []
@@ -110,6 +111,8 @@ for isim in range(args.id0, args.id1):
         
         # sample HOD
         iseed = args.seed+i_hod
+        theta_hod = {k: v[i_hod] for k, v in thetas_hod.items()}
+        '''
         if args.simtype == 'LHC': 
             theta_hod = hodtools.sample_conditional_HOD(m_hod, 
                                                         np.log10(mcut), 
@@ -117,16 +120,17 @@ for isim in range(args.id0, args.id1):
                                                         seed=isim*9999+iseed, 
                                                         ab_scatter=args.abscatter)
         else: 
-            '''
+            
             _hod = [13.68588638, 0.44303787, 13.71234768, 14.45322752, 0.65419288]
             theta_hod = {'logMmin': _hod[0], 'sigma_logM': _hod[1], 'logM0': _hod[2], 'logM1': _hod[3], 'alpha': _hod[4]}
             
-            '''
+            
             theta_hod = hodtools.sample_conditional_HOD(m_hod, 
                                                         np.log10(mcut), 
                                                         m1=np.log10(m1), 
-                                                        seed=args.seed, 
+                                                        seed=isim*9999+iseed, 
                                                         ab_scatter=args.abscatter)
+        '''
             
         #hod = Galaxies.hodGalaxies(halos, theta_hod, seed=0, hod_model=m_hod)
         if hodmodel is None: 

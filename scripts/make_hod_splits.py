@@ -54,7 +54,9 @@ kmin, dk = 2*np.pi/bs_sub, 2*np.pi/bs_sub
 #pm = ParticleMesh(Nmesh=[args.nc, args.nc, args.nc], BoxSize=bs, dtype='f8')
 
 ##
-data_dir = f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z{int(zred*10):02d}-N{int(nbar/1e-4):04d}-{args.finder}-splits{sfac}/'
+#data_dir = f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z{int(zred*10):02d}-N{int(nbar/1e-4):04d}-{args.finder}-splits{sfac}/'
+data_dir = f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z{int(zred*10):02d}-{args.finder}-splits{sfac}/'
+
 if args.compensate: data_dir = data_dir[:-1] + '-compensated/'
 if args.suffix != "": data_dir = data_dir[:-1] + '-%s/'%args.suffix
 os.makedirs(data_dir, exist_ok=True)
@@ -96,8 +98,9 @@ for i_lhc in range(args.id0, args.id1):
     hsize = hmass.shape[0]
 
     #Setup HOD 
-    mcut, m1 = hodtools.setup_hod(halos, nbar=nbar, satfrac=args.satfrac, bs=bs, alpha_fid=args.alpha)
-    
+    #mcut, m1 = hodtools.setup_hod(halos, nbar=nbar, satfrac=args.satfrac, bs=bs, alpha_fid=args.alpha)
+    thetas_hod = hodtools.sample_HOD_simbig(m_hod, args.nhod, seed=i_lhc*9999+args.seed)
+
     #
     ps, ngals, gals, pmus, pells, hods = [], [], [], [], [], []
     ngals = []
@@ -110,13 +113,14 @@ for i_lhc in range(args.id0, args.id1):
         
         # sample HOD
         iseed = args.seed+i_hod
-        theta_hod = hodtools.sample_conditional_HOD(m_hod, np.log10(mcut), m1=np.log10(m1), seed=i_lhc*9999+iseed, ab_scatter=args.abscatter)
+        theta_hod = {k: v[i_hod] for k, v in thetas_hod.items()}
+        #theta_hod = hodtools.sample_conditional_HOD(m_hod, np.log10(mcut), m1=np.log10(m1), seed=i_lhc*9999+iseed, ab_scatter=args.abscatter)
 
         if hodmodel is None: 
             hodmodel = Galaxies.hodGalaxies_cache(halos, hod_model=m_hod)
-            hod = halos.populate(hodmodel, seed=0, **theta_hod)
+            hod = halos.populate(hodmodel, seed=i_hod, **theta_hod)
         else:
-            hod.repopulate(**theta_hod)
+            hod.repopulate(**theta_hod, seed=i_hod)
             
         mesh = hod.to_mesh(Nmesh=[grid, grid, grid], dtype='f8', compensated=args.compensate).compute()[...]  # full mesh 3D array
         hod['Position'] = hod['Position'] + hod['VelocityOffset']*[0,0,1]
@@ -132,7 +136,7 @@ for i_lhc in range(args.id0, args.id1):
             box_rsd = hodtools.cutbox(mesh_rsd, [ii,ij,ik], grid, sfac)
             
             k, p_sub = hodtools.get_power(ArrayMesh(box, BoxSize=bs, compensated=args.compensate), kmin=kmin, dk=dk)
-            k_rsd, pmu_sub, pell_sub = hodtools.get_power_2d(ArrayMesh(box_rsd, BoxSize=bs, compensated=args.compensate), Nmu=12)
+            k_rsd, pmu_sub, pell_sub = hodtools.get_power_2d(ArrayMesh(box_rsd, BoxSize=bs, compensated=args.compensate), kmin=kmin, dk=dk, Nmu=12)
             #galsum = hodtools.galaxy_summary(hod_sub, bs=bs_sub, filename=None)
         
             p.append(p_sub) 
