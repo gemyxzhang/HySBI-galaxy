@@ -7,56 +7,69 @@ from ruamel import yaml
 import pickle 
 
 sys.path.append('../src/')
-from bias_hod import loader 
-from utils import set_seed
+from bias_hod import loader, folder_path
 
 sys.path.append('../src/sbi/')
 import sbitools 
 
 parser = argparse.ArgumentParser(description='Process arguments for informative bias prior.')
 parser.add_argument('--field', action='store_true', help='use field bias')
+parser.add_argument('--ell', type=int, default=4, help='up to which ell to fit')
+parser.add_argument('--log_pshot', action='store_true', help='log transform shot noise')
 parser.add_argument('--pktype', type=str, default='rsd', choices=['rsd', 'real'], help='type of power spectrum')
 parser.add_argument('--hod_cond', action='store_true', help='get bias probability conditioned on hod')
-parser.add_argument('--lb_ngal', type=float, default=2.5e5, help='lower bound on galaxy number')
-parser.add_argument('--ub_ngal', type=float, default=1e6, help='upper bound on galaxy number')
-parser.add_argument('--data_path', type=str, default='/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/', help='path to data')
+parser.add_argument('--ngalmin', type=float, default=2.5e5, help='lower bound on galaxy number')
+parser.add_argument('--ngalmax', type=float, default=1e6, help='upper bound on galaxy number')
+parser.add_argument('--path', type=str, default='/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/', help='path to data')
+parser.add_argument('--path_hodscaler', type=str, default='/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/', help='path to hod scaler')
 parser.add_argument('--nruns', type=int, default=20, help='number of runs')
 args = parser.parse_args()
 
 fname = f'biases_pk_{args.pktype}_partial' if args.field else f'biases_pk_{args.pktype}_full'
-cps, hodps, biases = loader(args.data_path, simtype='LHC', ngal_bounds=(args.lb_ngal, args.ub_ngal), field_bias=args.field, 
+if args.ell < 4: fname += f'_ell{args.ell}'
+cps, hodps, biases = loader(args.path, simtype='LHC', ngal_bounds=(args.ngalmin, args.ngalmax), field_bias=args.field, 
                             filename=fname, suffix='', reload=True, save=False)
 
 # set up analysis path 
 analysis_path = '/n/home02/gemzhang/repos/HySBI-galaxy/networks/bias_prior/' 
-analysis_path += 'bias_hodpcp/' if args.hod_cond else 'bias_cp/'
-analysis_path += f'fieldpk_{args.pktype}/' if args.field else f'pk_{args.pktype}/'
-analysis_path += '-'.join(os.path.dirname(args.data_path).split('/')[-2:]) + f'-ngal{args.lb_ngal:.1E}to{args.ub_ngal:.1E}'
+analysis_path = folder_path(args, analysis_path)
 os.makedirs(analysis_path, exist_ok=True)
 
 # log the shot noise 
 biases_copy = biases.copy()
-if args.pktype == 'rsd': biases_copy[:, -3] = np.log10(biases_copy[:, -3])
-else: biases_copy[:, -2] = np.log10(biases_copy[:, -2])
+if args.log_pshot: 
+    if args.pktype == 'rsd': biases_copy[:, -3] = np.log10(biases_copy[:, -3])
+    else: biases_copy[:, -2] = np.log10(biases_copy[:, -2])
 
 # standardize the biases and hodps and save the scalers 
 try:
-    scaler_hodp = sbitools.load_scaler(analysis_path, fname='scaler_hodp.pkl')
-    hodps_scaled = sbitools.standardize(hodps, scaler=scaler_hodp, log_transform=False)[0]
-    scaler_bias = sbitools.load_scaler(analysis_path, fname='scaler_bias.pkl')
+    #scaler_hodp = sbitools.load_scaler(analysis_path, fname='scaler_hodp.pkl')
+    #hodps_scaled = sbitools.standardize(hodps, scaler=scaler_hodp, log_transform=False)[0]
+    scaler_hodp = sbitools.load_scaler(args.path_hodscaler, fname=f'scaler_hodp_ngal{args.ngalmin:.1E}to{args.ngalmax:.1E}.pkl')
+except Exception as e:
+    print("EXCEPTION occured in loading hod scaler", e)
+    print("Getting an existing hod scaler from the directory")
+    scaler_name = [f for f in os.listdir(args.path_hodscaler) if 'scaler_hodp' in f]
+    if len(scaler_name) == 0: sys.exit("No hod scaler found in the directory")
+    else: scaler_name = scaler_name[0]
+    scaler_hodp = sbitools.load_scaler(args.path_hodscaler, fname=scaler_name)
+    
+hodps_scaled = sbitools.minmax(hodps, log_transform=False, scaler=scaler_hodp)[0]
+sbitools.save_scaler(scaler_hodp, analysis_path, fname='scaler_hodp.pkl')
+
+try: 
+    scaler_bias = sbitools.load_scaler(analysis_path, fname='scaler.pkl')
     biases_scaled = sbitools.standardize(biases_copy, scaler=scaler_bias, log_transform=False)[0]
 except Exception as e:
     print("EXCEPTION occured in loading scaler", e)
     print("Fitting for the scaler and saving it")
-    hodps_scaled, scaler_hodp = sbitools.standardize(hodps, log_transform=False)
-    sbitools.save_scaler(scaler_hodp, analysis_path, fname='scaler_hodp.pkl')
     biases_scaled, scaler_bias = sbitools.standardize(biases_copy, log_transform=False)
-    sbitools.save_scaler(scaler_bias, analysis_path, fname='scaler_bias.pkl') 
+    sbitools.save_scaler(scaler_bias, analysis_path, fname='scaler.pkl')
 
 prior_bias = sbitools.sbi_prior(biases_scaled, offset=0)
 
 features = biases_scaled
-params = np.concatenate([hodps_scaled, cps], axis=-1) if args.hod_cond else cps
+params = np.concatenate([cps, hodps_scaled], axis=-1) if args.hod_cond else cps
 
 sweep_configuration = {
     "project": "hysbi",
@@ -79,18 +92,21 @@ cfgd = {'train_fraction': 0.9,
         'validation_fraction': 0.1, 
         'alg': 'snle', 
         'prior_offset': 0.0,
-        'standardize': False,}
-cfgd['data_path'] = args.data_path
+        'standardize': False,
+        'log_pshot': args.log_pshot,}
+cfgd['data_path'] = args.path
 cfgd['analysis_path'] = analysis_path
 cfgd['model_path'] = analysis_path + f'/{sweep_id}/'
 os.makedirs(cfgd['model_path'], exist_ok=True)
+
+cfgd['sweep'] = {'id': sweep_id}
+config_path = cfgd['model_path'] + '/sweep_config.yaml'
+with open(config_path, 'w') as outfile: yaml.dump(cfgd, outfile) 
+
 cfgd = sbitools.Objectify(**cfgd)
 
-config_path = f'{cfgd.model_path}/sweep_config.yaml'
-with open(config_path, 'w') as outfile: yaml.dump(cfgd, outfile)
-
 def train_flow(config=None): 
-    set_seed(0, torch=False)
+    sbitools.set_seed(0)
     with wandb.init(config=config) as run:
         cfgm = run.config 
         cfgm.retrain = True
@@ -122,6 +138,7 @@ def train_flow(config=None):
             wandb.log(metrics)
         wandb.run.summary["best_validation_log_prob"] = summary['best_validation_log_prob']
         print(wandb.run.summary["best_validation_log_prob"], flush=True)
+        wandb.log({'output_directory': cfgm.model_path})
         
     
 
