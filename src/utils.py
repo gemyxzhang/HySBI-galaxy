@@ -6,16 +6,17 @@ from scipy.interpolate import InterpolatedUnivariateSpline
 import json
 
 
-def set_seed(seed: int = 0) -> None:
+def set_seed(seed: int = 0, torch_seed=True) -> None:
     """
     set seed so that results are fully reproducible
     """
     np.random.seed(seed)
-    torch.manual_seed(seed)
-    torch.cuda.manual_seed(seed)
+    if torch_seed: 
+        torch.manual_seed(seed)
+        torch.cuda.manual_seed(seed)
 
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
 
     os.environ["PYTHONHASHSEED"] = str(seed)
     print(f"Random seed: {seed}")
@@ -58,7 +59,7 @@ class BoltzNet(nn.Module):
         torch.save(self.state_dict(), path+'/net')
         np.save(path+'/loc', self.loc)
         np.save(path+'/scale', self.scale)
-        np.save(path+'/k', self.kvals)
+        if self.kvals is not None: np.save(path+'/k', self.kvals)
         with open(path+'/params.json', 'w', encoding='utf-8') as f:
             json.dump(self.input_params, f, ensure_ascii=False, indent=4)
 
@@ -67,7 +68,7 @@ class BoltzNet(nn.Module):
         self.load_state_dict(torch.load(path+'/net'))
         self.loc = np.load(path+'/loc.npy')
         self.scale = np.load(path+'/scale.npy')
-        self.kvals = np.load(path+'/k.npy')
+        if os.path.exists(path + '/k.npy'): self.kvals = np.load(path+'/k.npy')
 
 
     def transform(self, x):

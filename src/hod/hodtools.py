@@ -214,6 +214,7 @@ def get_power_rsdwedges(mesh, Nmu=10, kmin=0.0, dk=None):
 def get_power_2d(mesh, Nmu=10, poles=[0, 2, 4], kmin=0.0, dk=None):
     ps = FFTPower(mesh, mode='2d', Nmu=Nmu, poles=poles, kmin=kmin, dk=dk)
     
-    k, pmu = ps.power.data['k'], ps.power.data['power'].real[:, Nmu//2:]
+    _, pmu = ps.power.data['k'], ps.power.data['power'].real[:, Nmu//2:]
+    k = ps.poles.data['k']
     pell = np.array([ps.poles.data['power_%d'%i] for i in poles]).T
     return k, pmu, pell

@@ -52,7 +52,7 @@ def quijote_params():
 def hod_params(isim): 
     keys = [r'$\log M_{\mathrm{min}}$', r'$\sigma_{\log M}$', r'$\log M_0$', r'$\log M_1$', r'$\alpha$', r'$A_{b0}$',
             r'$A_{b1}$',r'$\eta_{\mathrm{conc}}$', r'$\eta_{\text{cen}}$', r'$\eta_{\mathrm{sat}}$']
-    hodp = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF/zheng07/' + f'{isim:04d}/hodp.npy') 
+    hodp = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/' + f'{isim:04d}/hodp.npy') 
     
     return hodp, keys[:hodp.shape[-1]]
 
@@ -207,7 +207,7 @@ def minmax(data, log_transform=True, scaler=None):
     '''
     # scaler requires 2D array 
     shape = np.shape(data)
-    data = np.reshape(data, (-1, np.shape(data)[-1])) # flattening other dimensions 
+    if len(np.shape(data)) > 2: data = np.reshape(data, (-1, np.shape(data)[-1])) # flattening other dimensions 
     
     if log_transform:
         data = np.log10(data)
@@ -222,8 +222,8 @@ def minmax(data, log_transform=True, scaler=None):
 
 
 ###
-def save_scaler(scaler, savepath):
-    with open(savepath + "scaler.pkl", "wb") as handle:
+def save_scaler(scaler, savepath, fname="scaler.pkl"):
+    with open(os.path.join(savepath, fname), "wb") as handle:
         pickle.dump(scaler, handle)
 
 def save_posterior(posterior, savepath):
@@ -235,7 +235,7 @@ def save_inference(inference, savepath):
         pickle.dump(inference, handle)
 
 def load_scaler(savepath, fname="scaler.pkl"):
-    with open(savepath + fname, "rb") as handle:
+    with open(os.path.join(savepath, fname), "rb") as handle:
         return pickle.load(handle)
 
 def load_posterior(savepath):
@@ -411,7 +411,7 @@ def embed_data(x, model, batch=256, device='cuda'):
 
 def insert_sweep_name(path):
     if '%s' in path:
-        dirname = '/'.join(cfg_path.split('/')[:-2])
+        dirname = '/'.join(path.split('/')[:-2])
     else:
         dirname = path
     print(f"In directory {dirname}")
@@ -430,19 +430,33 @@ def insert_sweep_name(path):
 
 
 def setup_sweepdict(analysis_path, verbose=False):
+    '''
+    Load the sweep config and get the sweep id
 
+    Args:
+        analysis_path (str): path to the analysis directory
+        verbose (bool): print the sweep id
+
+    Returns:
+        dict: dictionary containing sweep id, config, index of runs sorted by validation log prob, 
+            scaler, names of runs, and cfg_dict
+    '''
     args = {}
     args['analysis_path'] = analysis_path
     cfg_path = insert_sweep_name(analysis_path)
     # print(cfg_path)
     cfg_dict = yaml.load(open(f'{cfg_path}/sweep_config.yaml'), Loader=yaml.Loader)
     sweep_id = cfg_dict['sweep']['id']
+    if verbose: print(f"Sweep id : {sweep_id}")
+
     for i in cfg_dict.keys():
-        args.update(**cfg_dict[i])
+        if isinstance(cfg_dict[i], dict): args.update(**cfg_dict[i])
+        else: args.update({i:cfg_dict[i]})
     cfg = Objectify(**args)
 
     sweep = api.sweep(f'gzhang/hysbi/{sweep_id}')
     #sort in the order of validation log prob
+    if verbose: print('Sorting runs by validation log prob')
     names, log_prob = [], []
     for run in sweep.runs:
         if run.state == 'finished':
@@ -456,7 +470,10 @@ def setup_sweepdict(analysis_path, verbose=False):
     idx = np.argsort(log_prob)[::-1]
     names = np.array(names)[idx]
 
-    scaler = load_scaler(cfg.analysis_path)
+    try: 
+        scaler = load_scaler(cfg.analysis_path)
+    except:
+        scaler = None
 
     toret = {'sweepid':sweep_id, 'cfg':cfg, 'idx':idx, 'scaler':scaler, 'names':names, 'cfg_dict':cfg_dict}
     return toret
