@@ -16,6 +16,7 @@ parser = argparse.ArgumentParser(description='Process arguments for informative 
 parser.add_argument('--field', action='store_true', help='use field bias')
 parser.add_argument('--ell', type=int, default=4, help='up to which ell to fit')
 parser.add_argument('--log_pshot', action='store_true', help='log transform shot noise')
+parser.add_argument('--no_counterterm', action='store_true', help='do not include counterterms')
 parser.add_argument('--pktype', type=str, default='rsd', choices=['rsd', 'real'], help='type of power spectrum')
 parser.add_argument('--hod_cond', action='store_true', help='get bias probability conditioned on hod')
 parser.add_argument('--ngalmin', type=float, default=2.5e5, help='lower bound on galaxy number')
@@ -26,13 +27,13 @@ parser.add_argument('--nruns', type=int, default=20, help='number of runs')
 args = parser.parse_args()
 
 fname = f'biases_pk_{args.pktype}_partial' if args.field else f'biases_pk_{args.pktype}_full'
-if args.ell < 4: fname += f'_ell{args.ell}'
+if args.pktype == 'rsd' and args.ell < 4: fname += f'_ell{args.ell}'
 cps, hodps, biases = loader(args.path, simtype='LHC', ngal_bounds=(args.ngalmin, args.ngalmax), field_bias=args.field, 
                             filename=fname, suffix='', reload=True, save=False)
 
 # set up analysis path 
 analysis_path = '/n/home02/gemzhang/repos/HySBI-galaxy/networks/bias_prior/' 
-analysis_path = folder_path(args, analysis_path)
+analysis_path = folder_path(args, analysis_path, suffix='snpe')
 os.makedirs(analysis_path, exist_ok=True)
 
 # log the shot noise 
@@ -40,6 +41,7 @@ biases_copy = biases.copy()
 if args.log_pshot: 
     if args.pktype == 'rsd': biases_copy[:, -3] = np.log10(biases_copy[:, -3])
     else: biases_copy[:, -2] = np.log10(biases_copy[:, -2])
+if args.no_counterterm: biases_copy = biases_copy[:, :4]
 
 # standardize the biases and hodps and save the scalers 
 try:
@@ -52,6 +54,7 @@ except Exception as e:
     scaler_name = [f for f in os.listdir(args.path_hodscaler) if 'scaler_hodp' in f]
     if len(scaler_name) == 0: sys.exit("No hod scaler found in the directory")
     else: scaler_name = scaler_name[0]
+    print("Loading the scaler from the file: ", scaler_name)
     scaler_hodp = sbitools.load_scaler(args.path_hodscaler, fname=scaler_name)
     
 hodps_scaled = sbitools.minmax(hodps, log_transform=False, scaler=scaler_hodp)[0]
@@ -68,8 +71,10 @@ except Exception as e:
 
 prior_bias = sbitools.sbi_prior(biases_scaled, offset=0)
 
-features = biases_scaled
-params = np.concatenate([cps, hodps_scaled], axis=-1) if args.hod_cond else cps
+# features = biases_scaled
+# params = np.concatenate([cps, hodps_scaled], axis=-1) if args.hod_cond else cps
+params = biases_scaled
+features = np.concatenate([cps, hodps_scaled], axis=-1) if args.hod_cond else cps
 
 sweep_configuration = {
     "project": "hysbi",
@@ -90,7 +95,7 @@ sweep_id = wandb.sweep(sweep=sweep_configuration, project="hysbi")
 
 cfgd = {'train_fraction': 0.9, 
         'validation_fraction': 0.1, 
-        'alg': 'snle', 
+        'alg': 'snpe', 
         'prior_offset': 0.0,
         'standardize': False,
         'log_pshot': args.log_pshot,}
