@@ -177,7 +177,7 @@ def hod_params(args, masks_ngal):
     else: path = args.path_sub.format(args.splits)
 
     # ensure hod parameters are same between full box and subbox
-    assert np.array_equal(np.load(path + f'/0000/hodp.npy')[0], np.load(args.path_sub + f'/0000/hodp.npy')[0]), "hod parameters have to be same between full box and subbox"
+    assert np.array_equal(np.load(path + f'/0000/hodp.npy')[0], np.load(args.path + f'/0000/hodp.npy')[0]), "hod parameters have to be same between full box and subbox"
     
     hodps = [] 
     for i in range(2000): 
@@ -193,6 +193,8 @@ def hod_params(args, masks_ngal):
         print("Fitting and saving scaler for hod parameters")
         hodps_scaled, scaler = sbitools.minmax(hodps, log_transform=False)  # shape (#hods, #hod params) 
         sbitools.save_scaler(scaler, args.path, fname=f'scaler_hodp_ngal{args.ngalmin:.1E}to{args.ngalmax:.1E}.pkl')
+
+    print('scaler min, scale for hodp: ', scaler.min_, scaler.scale_, flush=True)
     
     return hodps, hodps_scaled 
 
@@ -208,6 +210,8 @@ def get_ngal_masks(args):
             is_in_ngal_range = (ngals > ngalmin) & (ngals < ngalmax)
             masks_ngal.append(is_in_ngal_range)
         np.save(args.path + f'mask_ngal{ngalmin:.1E}to{ngalmax:.1E}.npy', masks_ngal)
+
+        masks_ngal = np.array(masks_ngal)
     return masks_ngal
 
 
