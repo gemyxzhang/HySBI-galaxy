@@ -4,6 +4,7 @@ import os, sys, time
 sys.path.append('../../src/sbi/')
 import sbitools
 import loader_hybrid, loader_pk
+from sbi.utils.posterior_ensemble import NeuralPosteriorEnsemble
 
 sys.path.append('../../src/')
 from utils import BoltzNet, set_seed
@@ -58,6 +59,9 @@ print("\nloading sweep")
 sweepdict = sbitools.setup_sweepdict(cfg_path)
 cfg = sweepdict['cfg']
 
+try: cfg.ell
+except: cfg.ell = 4 
+
 if args.subdata:
     save_path = cfg_path.replace('networks/hybrid/', f'samples/jointprior{cfg.splits}_sub/') 
 else:
@@ -92,16 +96,20 @@ path_biasprior = base_path.replace('hybrid/', 'bias_prior/')
 print(f"\nloading bias prior sweep from {path_biasprior}")
 cfg.field = args.field 
 cfg.hod_cond = True 
-path_biasprior = folder_path(cfg, path_biasprior)
+#path_biasprior = folder_path(cfg, path_biasprior)
+path_biasprior = '/n/home02/gemzhang/repos/HySBI-galaxy/networks/bias_prior/bias_nocounter_hodpcp/fieldpk_real/FoF-zheng07-ngal2.5E+05to1.0E+06-snpe/'
 sweepdict_bias = sbitools.setup_sweepdict(path_biasprior)
 log_pshot = sweepdict_bias['cfg_dict'].get('log_pshot', True) 
 if log_pshot: print('logging pshot in the bias flow prior')
+scaler_bias_hodp = sbitools.load_scaler(path_biasprior, fname='scaler_hodp.pkl')
+print('scaler min, scale for bias prior hod params : ', scaler_bias_hodp.min_, scaler_bias_hodp.scale_)
 
 path_biasdata = sweepdict_bias['cfg_dict']['data_path']
 bias_filename = f'biases_pk_{cfg.pktype}_partial' if args.field else f'biases_pk_{cfg.pktype}_full'
+bias_suffix = '' if cfg.ell == 4 else f'_ell{cfg.ell}'
 _, _, biases_sim = loader_bias(f'{path_biasdata}', idx0=0, idx1=2000, simtype='LHC', 
                                ngal_bounds=[2.5e5, 1e6], filename=bias_filename, 
-                               field_bias=args.field, suffix='', reload=False, save=False)
+                               field_bias=args.field, suffix=bias_suffix, reload=False, save=False)
 
 # path for emulators 
 path_models = base_path.replace('hybrid/', f'emulators/{cfg.pktype}/bs40_nhid1000/k001to255/')
@@ -209,8 +217,8 @@ lh_params = np.repeat(lh_params, masks_ngal.sum(axis=1), axis=0)
 lhhod_params = np.hstack((lh_params, hod_params.reshape(-1, hod_params.shape[-1])))
 prior = sbitools.sbi_prior(lhhod_params, offset=0., round=False)
 
-prior_bias = sbitools.sbi_prior(sbitools.standardize(biases_sim, scaler=sweepdict_bias['scaler'], log_transform=False)[0],
-                                offset=0., round=False)
+# prior_bias = sbitools.sbi_prior(sbitools.standardize(biases_sim, scaler=sweepdict_bias['scaler'], log_transform=False)[0],
+#                                 offset=0., round=False)
 
 ################################################
 
@@ -228,6 +236,7 @@ for j in range(nposterior):
     model_path = f"{path_biasprior}/{sweepdict_bias['sweepid']}/{name}/"
     posteriors_bias.append(sbitools.load_posterior(model_path))
 
+ensemble_bias = NeuralPosteriorEnsemble(posteriors=posteriors_bias)
 
 def log_prob_small(theta, data):
     batch = theta.shape[0]
@@ -278,17 +287,23 @@ def log_prior(theta):
     '''
     cphodp, biasp = theta[:, :-nbias], theta[:, -nbias:]
     lpr = prior.log_prob(torch.from_numpy(cphodp.astype(np.float32))).detach().numpy()
+
+    lpr += pt.bias_prior(biasp.T, nbar=nbar, partial=True) if cfg.pktype == 'real' else pt_rsd.bias_prior(biasp.T, nbar=nbar, partial=True)
+    biasp = biasp[:, :-3] if cfg.pktype == 'real' else biasp[:, :-7]
     #lpr += pt.bias_prior(biasp.T, nbar=nbar) if cfg.pktype == 'real' else pt_rsd.bias_prior(biasp.T, nbar=nbar)
 
     biasp,_ = sbitools.standardize(biasp, scaler=sweepdict_bias['scaler'], log_transform=False) 
 
-    # NOTE: hodp might not be standardized differently between the sbi and bias prior flow;
+    # NOTE: hodp might be standardized differently between the sbi and bias prior flow;
     # if so, need to correct for it here
     biasp = torch.from_numpy(biasp.astype(np.float32))
     cphodp = torch.from_numpy(cphodp.astype(np.float32))
-    logweights = np.log(1/nposterior)
-    lks = np.stack([logweights + p.potential_fn.likelihood_estimator.log_prob(biasp, cphodp).detach() for p in posteriors_bias], axis=0)
-    lk = torch.logsumexp(torch.from_numpy(lks), dim=0).detach().numpy()  # add over posteriors 
+    #logweights = np.log(1/nposterior)
+    #lks = np.stack([logweights + p.potential_fn.likelihood_estimator.log_prob(biasp, cphodp).detach() for p in posteriors_bias], axis=0)
+    #lk = torch.logsumexp(torch.from_numpy(lks), dim=0).detach().numpy()  # add over posteriors 
+    #print("biasp shape : ", biasp.shape, cphodp.shape)
+    #print(ensemble_bias.log_prob(biasp[0], cphodp[0], norm_posterior=False).detach().numpy().shape)
+    lk = np.array([ensemble_bias.log_prob(biasp[i], cphodp[i], norm_posterior=False).detach().numpy() for i in range(len(biasp))]).flatten()
     lpr += lk
 
     # lpr += prior_bias.log_prob(biasp).detach().numpy()
@@ -343,20 +358,25 @@ if args.sampler == 'emcee':
     burn_in, thin = nsteps//5, 10
     
     # Initialize 
-    #cp0 = lhhod_params[idxsim]*np.random.normal(1, 0.1, size=(nwalkers, lhhod_params.shape[-1]))
+    #cp0 = lhhod_params[idxsim]*np.random.normal(1, 0.05, size=(nwalkers, lhhod_params.shape[-1]))
     cp0 = np.stack([prior.sample() for i in range(nwalkers)])
     #bias0 = pt.bias_prior_sample(nwalkers, nbar=nbar) if cfg.pktype == 'real' else pt_rsd.bias_prior_sample(nwalkers, nbar=nbar)
-    samps_bias = posteriors_bias[0].potential_fn.likelihood_estimator.sample(nwalkers, torch.from_numpy(cp0).float())[0].detach().numpy()
+    #samps_bias = [posteriors_bias[0].potential_fn.likelihood_estimator.sample(1, torch.from_numpy(cp0[i:i+1]).float())[0].detach().numpy() for i in range(nwalkers)]
+    samps_bias = [ensemble_bias.sample((1,), torch.from_numpy(cp0[i:i+1]).float())[0].detach().numpy() for i in range(nwalkers)]
+    samps_bias = np.array(samps_bias).reshape(nwalkers, -1)
     bias0 = sweepdict_bias['scaler'].inverse_transform(samps_bias) 
+    counter0 = pt.bias_prior_sample(nwalkers, nbar=nbar)[:,-3:] if cfg.pktype == 'real' else pt_rsd.bias_prior_sample(nwalkers, nbar=nbar)[:,-7:]
+    bias0 = np.concatenate([bias0, counter0], axis=-1)
     # if log_pshot: 
     #     if cfg.pktype == 'rsd': bias0[:, -3] = np.log10(bias0[:, -3])
     #     else: bias0[:, -2] = np.log10(bias0[:, -2])
     theta0 = np.concatenate([cp0, bias0], axis=-1)
     print("initial sample shape : ", theta0.shape)
-    print(f"Log prob at initialization : ", log_prob(theta0, params_large, params_small))
+    print(theta0[:2])
+    print(f"Log prob at initialization : ", log_prob(theta0, params_large, params_small), flush=True)
 
     # sample 
-    print('emcee it')
+    print('emcee it', flush=True)
     sampler = emcee.EnsembleSampler(nwalkers, ndim, log_prob, vectorize=True, args=(params_large, params_small))
     start = time.time()
     sampler.run_mcmc(theta0, nsteps + burn_in, progress=True)
@@ -368,5 +388,5 @@ if args.sampler == 'emcee':
     print(az.summary(infdata))
     
 
-np.save(f"{save_path}LH{isim}hod{ihod}", samples)
-np.save(f"{save_path}/LH{isim}hod{ihod}_prob", probs)
+np.save(f"{save_path}LH{isim}hod{ihod}_flowpr_nocounter", samples)
+np.save(f"{save_path}/LH{isim}hod{ihod}_prob_flowpr_nocounter", probs)
