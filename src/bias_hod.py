@@ -91,10 +91,14 @@ def folder_path(args, analysis_path, suffix=''):
     - analysis_path: str (path to save the analysis results)
     '''
     
+    parent_suffix = ''
+    if args.hod_cond: parent_suffix += 'hodp'
+    if args.cosmo_cond: parent_suffix += 'cp'
+
     if args.no_counterterm: 
-        analysis_path += 'bias_nocounter_hodpcp/' if args.hod_cond else 'bias_nocounter_cp/'
+        analysis_path += f'bias_nocounter_{parent_suffix}/'
     else: 
-        analysis_path += 'bias_hodpcp/' if args.hod_cond else 'bias_cp/'
+        analysis_path += f'bias_{parent_suffix}/'
     analysis_path += f'fieldpk_{args.pktype}/' if args.field else f'pk_{args.pktype}/'
     if args.pktype == 'rsd' and args.ell < 4: analysis_path += f'ell{args.ell}/'
     analysis_path += '-'.join(os.path.dirname(args.path).split('/')[-2:]) + f'-ngal{args.ngalmin:.1E}to{args.ngalmax:.1E}'
