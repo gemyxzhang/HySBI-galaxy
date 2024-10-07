@@ -33,6 +33,7 @@ parser.add_argument('--sampler', default='emcee')
 parser.add_argument('--testsims', default=False, action='store_true')
 parser.add_argument('--no-testsims', dest='testsims', action='store_false')
 parser.add_argument('--cfgfolder', type=str, help='folder of the sweep')
+parser.add_argument('--biasprior_folder', type=str, help='folder of the bias prior sweep', default='/n/home02/gemzhang/repos/HySBI-galaxy/networks/bias_prior/bias_nocounter_hodpcp/fieldpk_real/FoF-zheng07-ngal2.5E+05to1.0E+06-snpe/')
 parser.add_argument('--subdata', default=False, action='store_true', help='whether to load data from subvols')
 parser.add_argument('--no-subdata', dest='subdata', action='store_false')
 parser.add_argument('--varycov', default=False, action='store_true')
@@ -45,6 +46,10 @@ device = 'cuda' if torch.cuda.is_available() else 'cpu'
 nposterior = args.npos
 ihod = args.ihod 
 
+
+nocounter = True if 'nocounter' in args.biasprior_folder else False
+hod_cond = True if 'hodp' in args.biasprior_folder else False
+cosmo_cond = True if 'cp' in args.biasprior_folder else False
 
 # Setup paths for saving 
 base_path = "/n/home02/gemzhang/repos/HySBI-galaxy/networks/hybrid/"
@@ -97,7 +102,7 @@ print(f"\nloading bias prior sweep from {path_biasprior}")
 cfg.field = args.field 
 cfg.hod_cond = True 
 #path_biasprior = folder_path(cfg, path_biasprior)
-path_biasprior = '/n/home02/gemzhang/repos/HySBI-galaxy/networks/bias_prior/bias_nocounter_hodpcp/fieldpk_real/FoF-zheng07-ngal2.5E+05to1.0E+06-snpe/'
+path_biasprior = args.biasprior_folder # '/n/home02/gemzhang/repos/HySBI-galaxy/networks/bias_prior/bias_nocounter_hodpcp/fieldpk_real/FoF-zheng07-ngal2.5E+05to1.0E+06-snpe/'
 sweepdict_bias = sbitools.setup_sweepdict(path_biasprior)
 log_pshot = sweepdict_bias['cfg_dict'].get('log_pshot', True) 
 if log_pshot: print('logging pshot in the bias flow prior')
@@ -286,10 +291,11 @@ def log_prior(theta):
     total prior: flat prior on cosmo+hod params and physical bias priors 
     '''
     cphodp, biasp = theta[:, :-nbias], theta[:, -nbias:]
-    lpr = prior.log_prob(torch.from_numpy(cphodp.astype(np.float32))).detach().numpy()
+    lpr = prior.log_prob(torch.from_numpy(cphodp.astype(np.float32))).detach().numpy()   # make sure cp, hodp are in the range of training set 
 
-    lpr += pt.bias_prior(biasp.T, nbar=nbar, partial=True) if cfg.pktype == 'real' else pt_rsd.bias_prior(biasp.T, nbar=nbar, partial=True)
-    biasp = biasp[:, :-3] if cfg.pktype == 'real' else biasp[:, :-7]
+    if nocounter:
+        lpr += pt.bias_prior(biasp.T, nbar=nbar, partial=True) if cfg.pktype == 'real' else pt_rsd.bias_prior(biasp.T, nbar=nbar, partial=True)   # prior on stochastic terms from PT 
+        biasp = biasp[:, :-3] if cfg.pktype == 'real' else biasp[:, :-7]    # discard the stochastic terms from bias list 
     #lpr += pt.bias_prior(biasp.T, nbar=nbar) if cfg.pktype == 'real' else pt_rsd.bias_prior(biasp.T, nbar=nbar)
 
     biasp,_ = sbitools.standardize(biasp, scaler=sweepdict_bias['scaler'], log_transform=False) 
@@ -297,7 +303,9 @@ def log_prior(theta):
     # NOTE: hodp might be standardized differently between the sbi and bias prior flow;
     # if so, need to correct for it here
     biasp = torch.from_numpy(biasp.astype(np.float32))
-    cphodp = torch.from_numpy(cphodp.astype(np.float32))
+    if cosmo_cond and hod_cond: cphodp = torch.from_numpy(cphodp.astype(np.float32))
+    elif cosmo_cond: cphodp = torch.from_numpy(cphodp[:, :5].astype(np.float32))
+    elif hod_cond: cphodp = torch.from_numpy(cphodp[:, 5:].astype(np.float32))
     #logweights = np.log(1/nposterior)
     #lks = np.stack([logweights + p.potential_fn.likelihood_estimator.log_prob(biasp, cphodp).detach() for p in posteriors_bias], axis=0)
     #lk = torch.logsumexp(torch.from_numpy(lks), dim=0).detach().numpy()  # add over posteriors 
@@ -360,11 +368,18 @@ if args.sampler == 'emcee':
     # Initialize 
     #cp0 = lhhod_params[idxsim]*np.random.normal(1, 0.05, size=(nwalkers, lhhod_params.shape[-1]))
     cp0 = np.stack([prior.sample() for i in range(nwalkers)])
-    #bias0 = pt.bias_prior_sample(nwalkers, nbar=nbar) if cfg.pktype == 'real' else pt_rsd.bias_prior_sample(nwalkers, nbar=nbar)
-    #samps_bias = [posteriors_bias[0].potential_fn.likelihood_estimator.sample(1, torch.from_numpy(cp0[i:i+1]).float())[0].detach().numpy() for i in range(nwalkers)]
-    samps_bias = [ensemble_bias.sample((1,), torch.from_numpy(cp0[i:i+1]).float())[0].detach().numpy() for i in range(nwalkers)]
+    # bias0 = (biases_sim[idxsim]*np.random.normal(1, 0.05, size=(nwalkers, nbias)))
+    samps_bias = [ensemble_bias.sample((1,), torch.from_numpy(cp0[i:i+1, 5:]).float())[0].detach().numpy() for i in range(nwalkers)]
     samps_bias = np.array(samps_bias).reshape(nwalkers, -1)
     bias0 = sweepdict_bias['scaler'].inverse_transform(samps_bias) 
+
+    #bias0 = pt.bias_prior_sample(nwalkers, nbar=nbar) if cfg.pktype == 'real' else pt_rsd.bias_prior_sample(nwalkers, nbar=nbar)
+    #samps_bias = [posteriors_bias[0].potential_fn.likelihood_estimator.sample(1, torch.from_numpy(cp0[i:i+1]).float())[0].detach().numpy() for i in range(nwalkers)]
+    
+    #samps_bias = [ensemble_bias.sample((1,), torch.from_numpy(cp0[i:i+1]).float())[0].detach().numpy() for i in range(nwalkers)]
+    #samps_bias = np.array(samps_bias).reshape(nwalkers, -1)
+    #bias0 = sweepdict_bias['scaler'].inverse_transform(samps_bias) 
+    
     counter0 = pt.bias_prior_sample(nwalkers, nbar=nbar)[:,-3:] if cfg.pktype == 'real' else pt_rsd.bias_prior_sample(nwalkers, nbar=nbar)[:,-7:]
     bias0 = np.concatenate([bias0, counter0], axis=-1)
     # if log_pshot: 
@@ -372,9 +387,8 @@ if args.sampler == 'emcee':
     #     else: bias0[:, -2] = np.log10(bias0[:, -2])
     theta0 = np.concatenate([cp0, bias0], axis=-1)
     print("initial sample shape : ", theta0.shape)
-    print(theta0[:2])
     print(f"Log prob at initialization : ", log_prob(theta0, params_large, params_small), flush=True)
-
+    
     # sample 
     print('emcee it', flush=True)
     sampler = emcee.EnsembleSampler(nwalkers, ndim, log_prob, vectorize=True, args=(params_large, params_small))
@@ -388,5 +402,5 @@ if args.sampler == 'emcee':
     print(az.summary(infdata))
     
 
-np.save(f"{save_path}LH{isim}hod{ihod}_flowpr_nocounter", samples)
-np.save(f"{save_path}/LH{isim}hod{ihod}_prob_flowpr_nocounter", probs)
+np.save(f"{save_path}LH{isim}hod{ihod}_flowpr_nocounter_hodp2", samples)
+np.save(f"{save_path}/LH{isim}hod{ihod}_prob_flowpr_nocounter_hodp2", probs)
