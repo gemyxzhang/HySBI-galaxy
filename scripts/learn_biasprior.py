@@ -19,6 +19,7 @@ parser.add_argument('--log_pshot', action='store_true', help='log transform shot
 parser.add_argument('--no_counterterm', action='store_true', help='do not include counterterms')
 parser.add_argument('--pktype', type=str, default='rsd', choices=['rsd', 'real'], help='type of power spectrum')
 parser.add_argument('--hod_cond', action='store_true', help='get bias probability conditioned on hod')
+parser.add_argument('--cosmo_cond', action='store_true', help='get bias probability conditioned on cosmology')
 parser.add_argument('--ngalmin', type=float, default=2.5e5, help='lower bound on galaxy number')
 parser.add_argument('--ngalmax', type=float, default=1e6, help='upper bound on galaxy number')
 parser.add_argument('--path', type=str, default='/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/', help='path to data')
@@ -74,7 +75,10 @@ prior_bias = sbitools.sbi_prior(biases_scaled, offset=0)
 # features = biases_scaled
 # params = np.concatenate([cps, hodps_scaled], axis=-1) if args.hod_cond else cps
 params = biases_scaled
-features = np.concatenate([cps, hodps_scaled], axis=-1) if args.hod_cond else cps
+if args.cosmo_cond and args.hod_cond: features = np.concatenate([cps, hodps_scaled], axis=-1)
+elif args.cosmo_cond: features = cps
+elif args.hod_cond: features = hodps_scaled
+else: Exception("No conditioning on cosmology or hod")
 
 sweep_configuration = {
     "project": "hysbi",
