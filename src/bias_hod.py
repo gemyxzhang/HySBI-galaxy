@@ -92,8 +92,8 @@ def folder_path(args, analysis_path, suffix=''):
     '''
     
     parent_suffix = ''
-    if args.hod_cond: parent_suffix += 'hodp'
     if args.cosmo_cond: parent_suffix += 'cp'
+    if args.hod_cond: parent_suffix += 'hodp'
 
     if args.no_counterterm: 
         analysis_path += f'bias_nocounter_{parent_suffix}/'
@@ -103,5 +103,7 @@ def folder_path(args, analysis_path, suffix=''):
     if args.pktype == 'rsd' and args.ell < 4: analysis_path += f'ell{args.ell}/'
     analysis_path += '-'.join(os.path.dirname(args.path).split('/')[-2:]) + f'-ngal{args.ngalmin:.1E}to{args.ngalmax:.1E}'
     if suffix != '': analysis_path += f'-{suffix}'
+
+    analysis_path += f'/{args.alg}'
 
     return analysis_path

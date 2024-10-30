@@ -13,6 +13,7 @@ sys.path.append('../src/sbi/')
 import sbitools 
 
 parser = argparse.ArgumentParser(description='Process arguments for informative bias prior.')
+parser.add_argument('--alg', type=str, default='snpe', choices=['snle', 'snre', 'snpe'], help='algorithm to use')
 parser.add_argument('--field', action='store_true', help='use field bias')
 parser.add_argument('--ell', type=int, default=4, help='up to which ell to fit')
 parser.add_argument('--log_pshot', action='store_true', help='log transform shot noise')
@@ -25,16 +26,20 @@ parser.add_argument('--ngalmax', type=float, default=1e6, help='upper bound on g
 parser.add_argument('--path', type=str, default='/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/', help='path to data')
 parser.add_argument('--path_hodscaler', type=str, default='/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/', help='path to hod scaler')
 parser.add_argument('--nruns', type=int, default=20, help='number of runs')
+parser.add_argument('--sample_fraction', type=float, default=1.0, help='fraction of samples to use')
 args = parser.parse_args()
 
 fname = f'biases_pk_{args.pktype}_partial' if args.field else f'biases_pk_{args.pktype}_full'
-if args.pktype == 'rsd' and args.ell < 4: fname += f'_ell{args.ell}'
+if args.pktype == 'rsd' and not args.field and args.ell < 4: fname += f'_ell{args.ell}'
 cps, hodps, biases = loader(args.path, simtype='LHC', ngal_bounds=(args.ngalmin, args.ngalmax), field_bias=args.field, 
                             filename=fname, suffix='', reload=True, save=False)
+if args.sample_fraction < 1.0: 
+    n_incre = int(1/args.sample_fraction)
+    cps, hodps, biases = cps[::n_incre], hodps[::n_incre], biases[::n_incre]
 
 # set up analysis path 
 analysis_path = '/n/home02/gemzhang/repos/HySBI-galaxy/networks/bias_prior/' 
-analysis_path = folder_path(args, analysis_path, suffix='snpe')
+analysis_path = folder_path(args, analysis_path, suffix='')
 os.makedirs(analysis_path, exist_ok=True)
 
 # log the shot noise 
@@ -99,7 +104,7 @@ sweep_id = wandb.sweep(sweep=sweep_configuration, project="hysbi")
 
 cfgd = {'train_fraction': 0.9, 
         'validation_fraction': 0.1, 
-        'alg': 'snpe', 
+        'alg': args.alg, 
         'prior_offset': 0.0,
         'standardize': False,
         'log_pshot': args.log_pshot,}
