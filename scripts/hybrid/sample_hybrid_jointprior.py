@@ -74,7 +74,9 @@ else:
     else:
         save_path = cfg_path.replace('networks/hybrid/', f'samples/jointprior{cfg.splits}_dk{args.dk:n}/') 
 
-save_path += f'fieldbias/ens{nposterior}/{args.sampler}/' if args.field else f'pkbias/ens{nposterior}/{args.sampler}/'
+flow_cond = 'cp' if cosmo_cond else ''
+flow_cond += 'hodp' if hod_cond else '' 
+save_path += f'fieldbias/ens{nposterior}/{args.sampler}/flowprior_{flow_cond}/' if args.field else f'pkbias/ens{nposterior}/{args.sampler}/flowprior_{flow_cond}/'
 if args.varycov:
     save_path = save_path[:-1] + '_varycov/'
 
@@ -366,10 +368,13 @@ if args.sampler == 'emcee':
     burn_in, thin = nsteps//5, 10
     
     # Initialize 
-    #cp0 = lhhod_params[idxsim]*np.random.normal(1, 0.05, size=(nwalkers, lhhod_params.shape[-1]))
-    cp0 = np.stack([prior.sample() for i in range(nwalkers)])
+    cp0 = lhhod_params[idxsim]*np.random.normal(1, 0.05, size=(nwalkers, lhhod_params.shape[-1]))
+    #cp0 = np.stack([prior.sample() for i in range(nwalkers)])
     # bias0 = (biases_sim[idxsim]*np.random.normal(1, 0.05, size=(nwalkers, nbias)))
-    samps_bias = [ensemble_bias.sample((1,), torch.from_numpy(cp0[i:i+1, 5:]).float())[0].detach().numpy() for i in range(nwalkers)]
+    if hod_cond and cosmo_cond: cond = cp0
+    elif hod_cond and not cosmo_cond: cond = cp0[:, 5:]
+    else: cond = cp0[:, :5]
+    samps_bias = [ensemble_bias.sample((1,), torch.from_numpy(cond[i:i+1]).float())[0].detach().numpy() for i in range(nwalkers)]
     samps_bias = np.array(samps_bias).reshape(nwalkers, -1)
     bias0 = sweepdict_bias['scaler'].inverse_transform(samps_bias) 
 
