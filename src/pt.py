@@ -19,7 +19,7 @@ import emcee
 from scipy.interpolate import InterpolatedUnivariateSpline
 
 
-n_target = 1/5e-4 # target number of galaxies
+pshot_norm = 1/(5e-4) # 1/target nbar
 
 def compute_pk(coeffs, k, t): 
     if np.shape(coeffs)[-1] != 7: 
@@ -31,7 +31,7 @@ def compute_pk(coeffs, k, t):
         b1, b2, bG2, bGamma3, cs, Pshot, a0 = coeffs 
     
         return b1**2.*t[0]+b1*b2*t[1]+b2**2.*t[2]+b1*bG2*t[3]+b1*bGamma3*t[4]+bG2**2.*t[5] \
-            +b2*bG2*t[6]+cs*t[7]+n_target*Pshot+4.*n_target*a0*k**2.
+            +b2*bG2*t[6]+cs*t[7]+pshot_norm*Pshot+4.*pshot_norm*a0*k**2.
     
     # if many sets of coeffs, each set with its own p_term (t) or 
     # if many sets of coeffs, sharing the same p_term (t) 
@@ -40,11 +40,11 @@ def compute_pk(coeffs, k, t):
     
         return b1[:,None]**2.*t[0]+(b1*b2)[:,None]*t[1]+b2[:,None]**2.*t[2] \
             +(b1*bG2)[:,None]*t[3]+(b1*bGamma3)[:,None]*t[4]+bG2[:,None]**2.*t[5] \
-            +(b2*bG2)[:,None]*t[6]+cs[:,None]*t[7]+n_target*Pshot[:, None] \
-            +4.*n_target*a0[:,None]*k**2.
+            +(b2*bG2)[:,None]*t[6]+cs[:,None]*t[7]+pshot_norm*Pshot[:, None] \
+            +4.*pshot_norm*a0[:,None]*k**2.
 
 
-def bias_prior_sample(n, b1_fid=None, nbar=None):
+def bias_prior_sample(n, b1_fid=None, nbar=None, partial=False):
     '''
     Args:
     n : int, number of samples to draw
@@ -54,34 +54,58 @@ def bias_prior_sample(n, b1_fid=None, nbar=None):
     Returns:
     biases : np.array, shape (n, 7), samples of bias parameters
     '''
-    if b1_fid is None: 
-        b1 = uniform(1, 3).rvs((n,1))
-    else: b1 = b1_fid[:n]
-    b2 = norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).rvs((n,1))
-    bG2 = norm(loc=-2./7.*(b1-1), scale=1.).rvs((n,1))
-    #b2, bG2 = norm(loc=0, scale=1.).rvs((n,1)), norm(loc=0, scale=1.).rvs((n,1))
-    bGamma3 = norm(loc=23.*(b1-1.)/42., scale=1.).rvs((n,1))
+    if not partial: 
+        if b1_fid is None: 
+            #b1 = uniform(1, 5).rvs((n,1))
+            b1 = uniform(0, 4).rvs((n,1))
+        else: b1 = b1_fid[:n]
+        #b2 = norm(loc=0, scale=1).rvs((n,1))
+        #b2 = norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).rvs((n,1))
+        #bG2 = norm(loc=-2./7.*(b1-1), scale=1.).rvs((n,1))
+        b2, bG2 = norm(loc=0, scale=1.).rvs((n,1)), norm(loc=0, scale=1.).rvs((n,1))
+        #bGamma3 = norm(loc=23.*(b1-1.)/42., scale=1.).rvs((n,1))
+        #bG2 = norm(loc=-2, scale=2).rvs((n,1))
+        bGamma3 = norm(loc=-1, scale=4).rvs((n,1))
 
     if nbar is None: 
         Pshot = uniform(0, 5).rvs((n,1))
         a0 = norm(loc=0, scale=1).rvs((n,1))
     else: 
-        Pshot = norm(1/nbar/n_target, 0.2/nbar/n_target).rvs((n,1))
-        a0 = norm(loc=0, scale=1/nbar/n_target).rvs((n,1))
+        Pshot = norm(1/nbar/pshot_norm, 0.2/nbar/pshot_norm).rvs((n,1))
+        a0 = norm(loc=0, scale=1/nbar/pshot_norm).rvs((n,1))
 
     cs = norm(loc=0, scale=30).rvs((n,1))
 
-    return np.hstack((b1, b2, bG2, bGamma3, cs, Pshot, a0))
+    if partial: return np.hstack((cs, Pshot, a0))
+    else: return np.hstack((b1, b2, bG2, bGamma3, cs, Pshot, a0))
 
-def bias_prior(b, nbar=None): 
+def bias_prior(b, nbar=None, partial=False): 
+    '''
+    Calculate the log-prior for a given set of bias parameters.
+    
+    Parameters:
+    b (tuple): A tuple containing the bias parameters (b1, b2, bG2, bGamma3, cs, Pshot, a0).
+    nbar (float, optional): Number density of objects. If None, a uniform prior is used for Pshot and a0.
+    partial (bool, optional): If True, only stochastic param priors are applied.
+    
+    Returns:
+    float: The log-prior value for the given bias parameters.
+    '''
+    
     lpr = 0
     b1, b2, bG2, bGamma3, cs, Pshot, a0 = b 
 
-    lpr += uniform(1, 3).logpdf(b1)
-    lpr += norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).logpdf(b2)
-    lpr += norm(loc=-2./7.*(b1-1), scale=1.).logpdf(bG2)
-    #lpr += norm(loc=0, scale=1.).rvs() + norm(loc=0, scale=1.).rvs()
-    lpr += norm(loc=23.*(b1-1.)/42., scale=1.).logpdf(bGamma3)
+    if not partial: 
+        #lpr += uniform(1, 5).logpdf(b1)
+        lpr += uniform(0, 4).logpdf(b1)
+        lpr += norm(loc=0, scale=3.).logpdf(b2)
+        lpr += norm(loc=0, scale=3.).logpdf(bG2)
+        #lpr += norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).logpdf(b2)
+        #lpr += norm(loc=-2./7.*(b1-1), scale=1.).logpdf(bG2)
+        #lpr += norm(loc=0, scale=1.).rvs() + norm(loc=0, scale=1.).rvs()
+        #lpr += norm(loc=23.*(b1-1.)/42., scale=1.).logpdf(bGamma3)
+        #lpr += norm(loc=-2, scale=2).logpdf(bG2)
+        lpr += norm(loc=-1, scale=4).logpdf(bGamma3)
 
     lpr += norm(loc=0, scale=30).logpdf(cs)
 
@@ -89,8 +113,8 @@ def bias_prior(b, nbar=None):
         lpr += uniform(0, 5).logpdf(Pshot)
         lpr += norm(loc=0, scale=1).logpdf(a0)
     else: 
-        lpr += norm(1/nbar/n_target, 0.2/nbar/n_target).logpdf(Pshot)
-        lpr += norm(loc=0, scale=1/nbar/n_target).logpdf(a0)
+        lpr += norm(1/nbar/pshot_norm, 0.2/nbar/pshot_norm).logpdf(Pshot)
+        lpr += norm(loc=0, scale=1/nbar/pshot_norm).logpdf(a0)
     
     return lpr
 
@@ -144,10 +168,10 @@ def log_like(theta, k_obs, p_obs, cov_inv, models, device='cuda'):
     return lp 
 
 
-def log_prob(theta, k, k_obs, p_obs, cov, models, prior, nbar=None, device='cuda'):    
+def log_prob(theta, k_obs, p_obs, cov_inv, models, prior, nbar=None, device='cuda'):    
     lprior = log_prior(theta, prior, nbar=nbar)
     
-    lp = log_like(theta, k, k_obs, p_obs, cov, models, device=device)
+    lp = log_like(theta, k_obs, p_obs, cov_inv, models, device=device)
 
     return lp + lprior 
 
@@ -169,8 +193,8 @@ def bias_prior_jax(b, nbar):
         lpr += jscipy.stats.uniform.logpdf(Pshot, loc=0, scale=5)
         lpr += jscipy.stats.norm.logpdf(a0, loc=0, scale=1)
     else: 
-        lpr += jscipy.stats.norm.logpdf(Pshot, loc=1/nbar/n_target, scale=0.2/nbar/n_target)
-        lpr += jscipy.stats.norm.logpdf(a0, loc=0, scale=1/nbar/n_target)
+        lpr += jscipy.stats.norm.logpdf(Pshot, loc=1/nbar/pshot_norm, scale=0.2/nbar/pshot_norm)
+        lpr += jscipy.stats.norm.logpdf(a0, loc=0, scale=1/nbar/pshot_norm)
     
     return lpr
 

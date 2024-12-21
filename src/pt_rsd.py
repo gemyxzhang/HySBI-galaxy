@@ -19,7 +19,7 @@ import emcee
 from scipy.interpolate import InterpolatedUnivariateSpline
 
 
-n_target = 1/5e-4 # target number of galaxies
+pshot_norm = 1/(5e-4) # 1/target nbar
 
 
 def compute_pk_rsd(coeffs, k_arr, t, fz): 
@@ -43,11 +43,11 @@ def compute_pk_rsd(coeffs, k_arr, t, fz):
     
         P0 = t[0]+b1*t[1]+b1**2.*t[2]+b2**2.*t[3]+b1*b2*t[4]+b2*t[5]+b1*bG2*t[6]+bG2*t[7] \
             +b2*bG2*t[8]+bG2**2.*t[9]+cs0*t[10]+bGamma3*b1*t[11]+bGamma3*t[12] \
-            +n_target*Pshot+a0*4.*n_target*k_arr**2.+fz**2.*b4*k_arr**2.*(fz**2./9.+2.*fz*b1/7.+b1**2./5)*t[13] \
-            +a2*(1./3.)*(4.*n_target)*(k_arr/0.45)**2.
+            +pshot_norm*Pshot+a0*4.*pshot_norm*k_arr**2.+fz**2.*b4*k_arr**2.*(fz**2./9.+2.*fz*b1/7.+b1**2./5)*t[13] \
+            +a2*(1./3.)*(4.*pshot_norm)*(k_arr/0.45)**2.
         P2 = t[14]+b1*t[15]+b1**2.*t[16]+b1*b2*t[17]+b2*t[18]+b1*bG2*t[19]+bG2*t[20]+b2**2.*t[21]+b2*bG2*t[22] \
             +bG2**2.*t[23]+cs2*t[24]+bGamma3*t[25]+fz**2.*b4*k_arr**2.*(fz**2.*70.+165.*fz*b1+99.*b1**2.)*4./693.*t[13] \
-            +a2*(4.*n_target)*(2./3.)*(k_arr/0.45)**2.
+            +a2*(4.*pshot_norm)*(2./3.)*(k_arr/0.45)**2.
         P4 = t[26]+b1*t[27]+b1**2.*t[28]+b2*t[29]+bG2*t[30]+b1*b2*t[31]+b1*bG2*t[32]+b2**2.*t[33]+b2*bG2*t[34]+bG2**2*t[35] \
             +cs4*t[13]*16./35.+fz**2.*b4*k_arr**2.*(fz**2.*210./143.+30.*fz*b1/11.+b1**2.)*8./35.*t[13]
     
@@ -58,13 +58,13 @@ def compute_pk_rsd(coeffs, k_arr, t, fz):
 
         P0 = t[0]+b1[:,None]*t[1]+b1[:,None]**2.*t[2]+b2[:,None]**2.*t[3]+(b1*b2)[:,None]*t[4]+b2[:,None]*t[5] \
             +(b1*bG2)[:,None]*t[6]+bG2[:,None]*t[7]+(b2*bG2)[:,None]*t[8]+bG2[:,None]**2.*t[9]+cs0[:,None]*t[10] \
-            +(bGamma3*b1)[:,None]*t[11]+bGamma3[:,None]*t[12]+n_target*Pshot[:,None]+4.*n_target*a0[:,None]*k_arr**2. \
+            +(bGamma3*b1)[:,None]*t[11]+bGamma3[:,None]*t[12]+pshot_norm*Pshot[:,None]+4.*pshot_norm*a0[:,None]*k_arr**2. \
             +fz**2.*b4[:,None]*k_arr**2.*(fz**2./9.+2.*fz*b1[:,None]/7.+b1[:,None]**2./5)*t[13] \
-            +(1./3.)*(4.*n_target)*a2[:,None]*(k_arr/0.45)**2.
+            +(1./3.)*(4.*pshot_norm)*a2[:,None]*(k_arr/0.45)**2.
         P2 = t[14]+b1[:,None]*t[15]+b1[:,None]**2.*t[16]+(b1*b2)[:,None]*t[17]+b2[:,None]*t[18]+(b1*bG2)[:,None]*t[19] \
             +bG2[:,None]*t[20]+b2[:,None]**2.*t[21]+(b2*bG2)[:,None]*t[22]+bG2[:,None]**2.*t[23]+cs2[:,None]*t[24] \
             +bGamma3[:,None]*t[25]+fz**2.*b4[:,None]*k_arr**2.*(fz**2.*70.+165.*fz*b1[:,None]+99.*b1[:,None]**2.)*4./693.*t[13] \
-            +(2./3.)*(4.*n_target)*a2[:,None]*(k_arr/0.45)**2.
+            +(2./3.)*(4.*pshot_norm)*a2[:,None]*(k_arr/0.45)**2.
         P4 = t[26]+b1[:,None]*t[27]+b1[:,None]**2.*t[28]+b2[:,None]*t[29]+bG2[:,None]*t[30]+(b1*b2)[:,None]*t[31] \
             +(b1*bG2)[:,None]*t[32]+b2[:,None]**2.*t[33]+(b2*bG2)[:,None]*t[34]+bG2[:,None]**2.*t[35] \
             +cs4[:,None]*t[13]*16./35.+fz**2.*b4[:,None]*k_arr**2.*(fz**2.*210./143.+30.*fz*b1[:,None]/11.+b1[:,None]**2.)*8./35.*t[13]
@@ -76,7 +76,7 @@ def bias_prior_sample(n, b1_fid=None, nbar=None, partial=False):
     '''
     Args:
     n : int, number of samples to draw
-    b1_fid : float, fiducial value of b1; if None, draw from uniform(1, 3)
+    b1_fid : float, fiducial value of b1; if None, draw from uniform(0, 4)
     nbar : float, number density of galaxies; if None, draw from uniform(0, 20000)
     partial : bool, if True, do not draw the bias parameters b1, b2, bG2, bGamma3 
 
@@ -85,20 +85,26 @@ def bias_prior_sample(n, b1_fid=None, nbar=None, partial=False):
     '''
     if not partial:
         if b1_fid is None: 
-            b1 = uniform(1, 5).rvs((n,1))
+            b1 = uniform(0, 4).rvs((n,1))
         else: b1 = b1_fid[:n]
-        b2 = norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).rvs((n,1))
-        bG2 = norm(loc=-2./7.*(b1-1), scale=1.).rvs((n,1))
-        bGamma3 = norm(loc=23.*(b1-1.)/42., scale=1.).rvs((n,1))
+        # b2 = norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).rvs((n,1))
+        # bG2 = norm(loc=-2./7.*(b1-1), scale=1.).rvs((n,1))
+        b2, bG2 = norm(loc=0, scale=1.).rvs((n,1)), norm(loc=0, scale=1.).rvs((n,1))
+        #bGamma3 = norm(loc=23.*(b1-1.)/42., scale=1.).rvs((n,1))
+        # bG2 = norm(loc=-2, scale=2).rvs((n,1))
+        bGamma3 = norm(loc=-1, scale=4).rvs((n,1))
+
+        # very broad priors 
+        #b2, bG2, bGamma3 = norm(loc=0, scale=4).rvs((n,1)), norm(loc=0, scale=4).rvs((n,1)), norm(loc=0, scale=16).rvs((n,1))
 
     if nbar is None: 
         Pshot = uniform(0, 3).rvs((n,1))
         a0 = norm(loc=0, scale=1).rvs((n,1))
         a2 = norm(loc=0, scale=1).rvs((n,1))
     else: 
-        Pshot = norm(1/nbar/n_target, 0.2/nbar/n_target).rvs((n,1))
-        a0 = norm(loc=0, scale=1/nbar/n_target).rvs((n,1))
-        a2 = norm(loc=0, scale=1/nbar/n_target).rvs((n,1))
+        Pshot = norm(1/nbar/pshot_norm, 0.2/nbar/pshot_norm).rvs((n,1))
+        a0 = norm(loc=0, scale=1/nbar/pshot_norm).rvs((n,1))
+        a2 = norm(loc=0, scale=1/nbar/pshot_norm).rvs((n,1))
 
     c0 = norm(loc=0, scale=30).rvs((n,1))
     c2 = norm(loc=30, scale=30).rvs((n,1))
@@ -116,10 +122,22 @@ def bias_prior(b, nbar=None, partial=False):
     b1, b2, bG2, bGamma3, b4, c0, c2, c4, Pshot, a0, a2 = b
     
     if not partial:
-        lpr += uniform(1, 5).logpdf(b1)
-        lpr += norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).logpdf(b2)
-        lpr += norm(loc=-2./7.*(b1-1), scale=1.).logpdf(bG2)
-        lpr += norm(loc=23.*(b1-1.)/42., scale=1.).logpdf(bGamma3)
+        lpr += uniform(0, 4).logpdf(b1)
+        lpr += norm(loc=0, scale=3.).logpdf(b2)
+        lpr += norm(loc=0, scale=3.).logpdf(bG2)
+        # lpr += uniform(1, 5).logpdf(b1)
+        # lpr += norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).logpdf(b2)
+        # lpr += norm(loc=-2./7.*(b1-1), scale=1.).logpdf(bG2)
+        #lpr += norm(loc=23.*(b1-1.)/42., scale=1.).logpdf(bGamma3)
+        #lpr += norm(loc=-2, scale=2).logpdf(bG2)
+        lpr += norm(loc=-1, scale=4).logpdf(bGamma3)
+        
+        ## broad priors 
+        '''
+        lpr += norm(loc=0, scale=4).logpdf(b2)
+        lpr += norm(loc=0, scale=4).logpdf(bG2)
+        lpr += norm(loc=0, scale=16).logpdf(bGamma3)
+        '''
 
     lpr += norm(loc=0, scale=30).logpdf(c0)
     lpr += norm(loc=30, scale=30).logpdf(c2)
@@ -131,9 +149,9 @@ def bias_prior(b, nbar=None, partial=False):
         lpr += norm(loc=0, scale=1).logpdf(a0)
         lpr += norm(loc=0, scale=1).logpdf(a2)
     else: 
-        lpr += norm(1/nbar/n_target, 0.2/nbar/n_target).logpdf(Pshot)
-        lpr += norm(loc=0, scale=1/nbar/n_target).logpdf(a0)
-        lpr += norm(loc=0, scale=1/nbar/n_target).logpdf(a2)
+        lpr += norm(1/nbar/pshot_norm, 0.2/nbar/pshot_norm).logpdf(Pshot)
+        lpr += norm(loc=0, scale=1/nbar/pshot_norm).logpdf(a0)
+        lpr += norm(loc=0, scale=1/nbar/pshot_norm).logpdf(a2)
     
     return lpr
 
@@ -251,9 +269,9 @@ def bias_prior_rsd_jax(b, nbar, partial):
         lpr += jscipy.stats.norm.logpdf(a0, loc=0, scale=1)
         lpr += jscipy.stats.norm.logpdf(a2, loc=0, scale=1)
     else: 
-        lpr += jscipy.stats.norm.logpdf(Pshot, loc=1/nbar/n_target, scale=0.2/nbar/n_target)
-        lpr += jscipy.stats.norm.logpdf(a0, loc=0, scale=1/nbar/n_target)
-        lpr += jscipy.stats.norm.logpdf(a2, loc=0, scale=1/nbar/n_target)
+        lpr += jscipy.stats.norm.logpdf(Pshot, loc=1/nbar/pshot_norm, scale=0.2/nbar/pshot_norm)
+        lpr += jscipy.stats.norm.logpdf(a0, loc=0, scale=1/nbar/pshot_norm)
+        lpr += jscipy.stats.norm.logpdf(a2, loc=0, scale=1/nbar/pshot_norm)
     
     return lpr
 
