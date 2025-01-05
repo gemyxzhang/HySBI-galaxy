@@ -11,6 +11,7 @@ sys.path.append('/n/home02/gemzhang/repos/HySBI-galaxy/src/sbi/')
 import sbitools
 
 sys.path.append('/n/home02/gemzhang/repos/HySBI-galaxy/src/')
+from bias_hod import loader
 from utils import BoltzNet, HMC
 #from pt import * 
 import pt, pt_rsd 
@@ -94,23 +95,35 @@ if hodp is not None: hodp = scaler_bias_hodp.transform(hodp.reshape(1, -1)).flat
 print('hodp: ', hodp)
 ensemble_bias = sbitools.load_ensembleposterior(path_biasprior, n=nposterior)
 
+fname = f'biases_pk_{args.pktype}_partial'
+_, _, biases = loader('/n/home02/gemzhang/Storage/quijote/hod_arrays/hods_cm/FoF/zheng07/', 
+                simtype='LHC', ngal_bounds=(2.5e5, 1e6), field_bias=True, 
+                filename=fname, suffix='', reload=True, save=False)
+print('biases shape : ', biases.shape, flush=True)
+bias_trainmin = sbitools.standardize(np.min(biases[:, :4], axis=0), scaler=sweepdict_bias['scaler'], log_transform=False)[0]
+bias_trainmax = sbitools.standardize(np.max(biases[:, :4], axis=0), scaler=sweepdict_bias['scaler'], log_transform=False)[0]
+bias_trainprior = sbitools.sbi_prior(np.array([bias_trainmin, bias_trainmax]), offset=0, round=False)
+
+
 def log_prior(theta, prior, hodprior=None, hodp=None, nbar=None):
     '''
     total prior: flat prior on cosmo+hod params and physical bias priors 
     '''
-    cp, biasp = theta[:, :5], theta[:, -nbias:]
-    if hodp is None: hodp = theta[:, 5:-nbias]
-    else: hodp =np.tile(hodp,(len(cp),1))
-    lpr = prior.log_prob(torch.from_numpy(cp.astype(np.float32))).detach().numpy()   # make sure cp are in the range of training set 
-    lpr += hodprior.log_prob(torch.from_numpy(hodp.astype(np.float32))).detach().numpy()  # same with hod params
+    cp, biasp = theta[:, :5], theta[:, -nbias:] #prior.sample((len(theta),)).detach().numpy(), theta[:, -nbias:]
+    lpr = prior.log_prob(torch.from_numpy(theta[:, :5].astype(np.float32))).detach().numpy()   # make sure cp are in the range of training set 
+    if hod_cond: 
+        if hodp is None: hodp = theta[:, 5:-nbias]
+        else: hodp =np.tile(hodp,(len(cp),1))
+        lpr += hodprior.log_prob(torch.from_numpy(hodp.astype(np.float32))).detach().numpy()  # same with hod params
 
     # prior on stochastic parameters
     lpr += pt.bias_prior(biasp.T, nbar=nbar, partial=True) if args.pktype == 'real' else pt_rsd.bias_prior(biasp.T, nbar=nbar, partial=True)   # prior on stochastic terms from PT 
-    biasp = biasp[:, :-3] if args.pktype == 'real' else biasp[:, :-7]    # discard the stochastic terms from bias list 
+    biasp = biasp[:, :4]    # discard the stochastic terms from bias list 
 
     biasp,_ = sbitools.standardize(biasp, scaler=sweepdict_bias['scaler'], log_transform=False) 
-
     biasp = torch.from_numpy(biasp.astype(np.float32))
+    lpr += bias_trainprior.log_prob(biasp).detach().numpy()
+
     if cosmo_cond and hod_cond: cphodp = torch.from_numpy(np.concatenate([cp, hodp], axis=-1).astype(np.float32))
     elif cosmo_cond: cphodp = torch.from_numpy(cp.astype(np.float32))
     elif hod_cond: cphodp = torch.from_numpy(hodp.astype(np.float32))
@@ -127,14 +140,18 @@ def log_prior_truecp(theta, hodprior, hodp=None, nbar=None):
     total prior: flat prior on cosmo+hod params and physical bias priors 
     '''
     cp, biasp = np.tile(cp_true, (len(theta),1)), theta[:, -nbias:]
-    if hodp is None: hodp = theta[:, 5:-nbias]
-    else: hodp = np.tile(hodp,(len(cp),1))
-    lpr = hodprior.log_prob(torch.from_numpy(hodp.astype(np.float32))).detach().numpy()   # make sure cp are in the range of training set 
+    if hod_cond: 
+        if hodp is None: hodp = theta[:, 5:-nbias]
+        else: hodp = np.tile(hodp,(len(cp),1))
+        lpr = hodprior.log_prob(torch.from_numpy(hodp.astype(np.float32))).detach().numpy()   
+    else: lpr = 0
+    lpr = prior.log_prob(torch.from_numpy(theta[:,:5].astype(np.float32))).detach().numpy()   # make sure cp are in the range of training set 
 
     # prior on stochastic parameters
     lpr += pt.bias_prior(biasp.T, nbar=nbar, partial=True) if args.pktype == 'real' else pt_rsd.bias_prior(biasp.T, nbar=nbar, partial=True)   # prior on stochastic terms from PT 
-    biasp = biasp[:, :-3] if args.pktype == 'real' else biasp[:, :-7]    # discard the stochastic terms from bias list 
+    biasp = biasp[:, :4]    # discard the stochastic terms from bias list 
     biasp,_ = sbitools.standardize(biasp, scaler=sweepdict_bias['scaler'], log_transform=False) 
+    lpr += bias_trainprior.log_prob(torch.from_numpy(biasp.astype(np.float32))).detach().numpy()
 
     biasp = torch.from_numpy(biasp.astype(np.float32))
     if cosmo_cond and hod_cond: cphodp = torch.from_numpy(np.concatenate([cp, hodp], axis=-1).astype(np.float32))
@@ -182,8 +199,8 @@ else:
     fz_model = None 
     
 if args.sampler == 'emcee': 
-    nsteps = 20000
-    ndim = 5+nbias if args.fix_hod else 5+len(hodp_true)+nbias
+    nsteps = 40000
+    ndim = 5+nbias if args.fix_hod or not hod_cond else 5+len(hodp_true)+nbias
     nwalkers = ndim*2 
     burn_in, thin = nsteps//10, 5
 
@@ -195,20 +212,27 @@ if args.sampler == 'emcee':
 
     # if hod_cond and cosmo_cond: cond = np.concatenate([cp0, np.repeat([hodp], nwalkers, axis=0)], axis=-1) 
     if hod_cond and cosmo_cond: cond = np.concatenate([cp0, hodp0], axis=-1)
-    elif hod_cond and not cosmo_cond: cond = hodp0 
+    elif hod_cond and not cosmo_cond: cond = hodp0.copy()
     else: cond = cp0
 
     print('cond: ', cond, flush=True)
 
-    samps_bias = [ensemble_bias.sample((1,), torch.from_numpy(cond[i:i+1]).float())[0].detach().numpy() for i in range(nwalkers)]
+    # intialize parameters into mcmc differently from conditioning the flows 
+    #cp0 = np.stack([prior.sample() for i in range(nwalkers)])
+    #hodp0 = np.stack([hodp_prior.sample() for i in range(nwalkers)])
+    cp0 = np.tile(cp_true, (nwalkers,1))*np.random.uniform(0.9, 1.1, (nwalkers,5))
+    hodp0 = np.tile(hodp_true, (nwalkers,1))*np.random.uniform(0.9, 1.1, (nwalkers,len(hodp_true)))
+
+    samps_bias = ensemble_bias.sample((nwalkers,), torch.from_numpy(cond[0:1]).float()).detach().numpy()
     bias0 = sweepdict_bias['scaler'].inverse_transform(samps_bias) 
     
     counter0 = pt.bias_prior_sample(nwalkers, nbar=nbar, partial=True) if args.pktype == 'real' else pt_rsd.bias_prior_sample(nwalkers, nbar=nbar, partial=True)
     bias0 = np.concatenate([bias0, counter0], axis=-1)
     #if not args.fix_hod: hodp0 = hodp_true #np.stack([hodp_prior.sample() for i in range(nwalkers)])
-    theta0 = np.concatenate([cp0, bias0], axis=-1) if args.fix_hod else np.concatenate([cp0, hodp0, bias0], axis=-1)
+    theta0 = np.concatenate([cp0, bias0], axis=-1) if args.fix_hod or not hod_cond else np.concatenate([cp0, hodp0, bias0], axis=-1)
+    
     # add some noise to theta0
-    theta0 += 1e-2*np.random.randn(*theta0.shape)
+    #theta0 += 5e-2*np.random.randn(*theta0.shape)
 
     if args.pktype == 'real': 
         sampler = emcee.EnsembleSampler(nwalkers, ndim, log_prob, vectorize=True, 
@@ -233,7 +257,7 @@ if args.sampler == 'emcee':
     infdata = az.convert_to_inference_data(np.swapaxes(samples, 0, 1))
     print(az.summary(infdata))
 
-filename = f'LH{isim}hod{ihod}'
+filename = f'LH{isim}hod{ihod}_nodummy'
 if args.fix_cosmo: filename += '_truecp'
 if args.fix_hod: filename += '_truehodp'
 np.save(f"{save_path}/{filename}", samples)
