@@ -51,12 +51,12 @@ save_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/samples/pt/{args.pktype}/kma
 os.makedirs(save_path, exist_ok=True)
 print("samples will be saved at : ", save_path, flush=True)
 
-nbar = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/{isim:04d}/gals.npy')[ihod, 0]/1e9
-kq_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/0000/k.npy')
+nbar = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/{isim:04d}/gals.npy')[ihod, 0]/1e9
+kq_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/0000/k.npy')
 if args.pktype == 'real':
-    pq_obs_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{isim:04d}/power.npy')[ihod]
+    pq_obs_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/' + f'{isim:04d}/power.npy')[ihod]
 else: 
-    pq_obs_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/' + f'{isim:04d}/power_ell.npy')[ihod]
+    pq_obs_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/' + f'{isim:04d}/power_ell.npy')[ihod]
 nkmodes_full = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/nmodes_quijote.npy')
 k_quijote = kq_full[(kq_full<args.kmax)*(kq_full>args.kmin)]
 pq_obs = pq_obs_full[(kq_full<args.kmax)*(kq_full>args.kmin)].T 
@@ -107,7 +107,7 @@ else:
     fz_model = None 
     
 if args.sampler == 'emcee': 
-    nsteps, ndim = 20000, 5+nbias
+    nsteps, ndim = 80000, 5+nbias
     nwalkers = ndim*2 
     burn_in, thin = nsteps//10, 5
 
@@ -150,4 +150,4 @@ if args.sampler == 'emcee':
     
 #     samples = sampler_pc.results['samples']
     
-np.save(f"{save_path}/LH{isim}hod{ihod}", samples)
+np.save(f"{save_path}/LH{isim}hod{ihod}_broad", samples)
