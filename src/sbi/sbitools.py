@@ -10,6 +10,7 @@ import torch
 
 from sbi.inference import SNPE, SNLE_A #prepare_for_sbi, simulate_for_sbi
 from sbi.utils.get_nn_models import posterior_nn, likelihood_nn
+from sbi.utils.posterior_ensemble import NeuralPosteriorEnsemble
 from sbi import utils
 from collections import namedtuple
 import torch.optim as optim
@@ -246,6 +247,15 @@ def load_inference(savepath):
     with open(savepath + "inference.pkl", "rb") as handle:
         return pickle.load(handle)
 
+def load_ensembleposterior(path, n=5): 
+    sweepdict = setup_sweepdict(path)
+    posteriors = [] 
+    for j in range(n):
+        name = sweepdict['names'][j]
+        model_path = f"{path}/{sweepdict['sweepid']}/{name}/"
+        posteriors.append(load_posterior(model_path))
+    
+    return NeuralPosteriorEnsemble(posteriors=posteriors)
 
 ###
 def sbi(trainx, trainy, prior, alg, savepath=None, model_embed=torch.nn.Identity(),
