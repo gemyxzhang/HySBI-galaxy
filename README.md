@@ -47,7 +47,7 @@ Create two virtual/conda environments:
 
 ### Train normalizing flows and run analysis: 
 
-1. Train flows to learn $p(\mathrm{bias} | \mathrm{cosmo, hod}}$ by running, for example, the following: 
+1. Train flows to learn $p(\mathrm{bias} | \mathrm{cosmo, hod})$ by running, for example, the following: 
    ```
    python learn_biasprior.py --cosmo_cond --hod_cond  --nruns 40 --ngalmin 2.5e5 --ngalmax 1e6 --field --pktype rsd --path [path to parent directory of field-level bias fits]
    ```
