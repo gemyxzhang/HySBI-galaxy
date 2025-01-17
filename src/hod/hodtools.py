@@ -134,29 +134,55 @@ def sample_HOD_broad(m_hod, nhod, seed):
         _hod = np.array(Lhs().generate(bounds, nhod, random_state=seed))
         if nhod == 1: 
             _hod = _hod[0]
-            return{'logMmin': _hod[0], 'sigma_logM': _hod[1], 'logM0': _hod[2], 'logM1': _hod[3], 'alpha': _hod[4]}
+            return {'logMmin': _hod[0], 'sigma_logM': _hod[1], 'logM0': _hod[2], 'logM1': _hod[3], 'alpha': _hod[4]}
         return {'logMmin': _hod[:, 0], 'sigma_logM': _hod[:, 1], 'logM0': _hod[:, 2], 'logM1': _hod[:, 3], 'alpha': _hod[:, 4]}
     else: 
         raise NotImplementedError 
 
 
-def sample_HOD_simbig(m_hod, nhod, seed): 
+def sample_HOD_simbig(m_hod, nhod, seed, ab_scatter=0.2, clip=1.): 
     ''' sample HOD value following simbig analysis 2211.00660
     '''
-    if m_hod == 'zheng07':
+    rng = np.random.default_rng(seed)
 
-        logMmin = [12., 14.]
-        sigma_logM = [0.1, 0.6]
-        alpha = [0.0, 1.5]
-        logM0 = [13., 15.]
-        logM1 = [13., 15.]
-        bounds = [logMmin, sigma_logM, logM0, logM1, alpha]
-        _hod = np.array(Lhs().generate(bounds, nhod, random_state=seed))
-        if nhod == 1: 
-            _hod = _hod[0]
-            return{'logMmin': _hod[0], 'sigma_logM': _hod[1], 'logM0': _hod[2], 'logM1': _hod[3], 'alpha': _hod[4]}
-        return {'logMmin': _hod[:, 0], 'sigma_logM': _hod[:, 1], 'logM0': _hod[:, 2], 'logM1': _hod[:, 3], 'alpha': _hod[:, 4]}
-    else: 
+    logMmin = [12., 14.]
+    sigma_logM = [0.1, 0.6]
+    alpha = [0.0, 1.5]
+    logM0 = [13., 15.]
+    logM1 = [13., 15.]
+    bounds = [logMmin, sigma_logM, logM0, logM1, alpha]
+    _hod = np.array(Lhs().generate(bounds, nhod, random_state=seed))
+    if nhod == 1: 
+        _hod = _hod[0]
+        theta_hod = {'logMmin': _hod[0], 'sigma_logM': _hod[1], 'logM0': _hod[2], 'logM1': _hod[3], 'alpha': _hod[4]}
+    theta_hod = {'logMmin': _hod[:, 0], 'sigma_logM': _hod[:, 1], 'logM0': _hod[:, 2], 'logM1': _hod[:, 3], 'alpha': _hod[:, 4]}
+
+    if m_hod == 'zheng07':
+        return theta_hod 
+    
+    elif m_hod == 'zheng07_ab': 
+        ab_0 = np.clip(ab_scatter*rng.normal(size=nhod), -1*clip, clip)
+        ab_1 = np.clip(ab_scatter*rng.normal(size=nhod), -1*clip, clip)
+        theta_hod.update({'mean_occupation_centrals_assembias_param1' :  ab_0,
+                          'mean_occupation_satellites_assembias_param1': ab_1,
+                      })
+        return theta_hod
+
+    elif m_hod == 'zheng07_velab': 
+        ab_0 = np.clip(ab_scatter*rng.normal(size=nhod), -1*clip, clip)
+        ab_1 = np.clip(ab_scatter*rng.normal(size=nhod), -1*clip, clip)
+        conc = rng.uniform(0.2, 2.0, size=nhod)
+        eta_c = rng.uniform(0., 0.7, size=nhod)
+        eta_s = rng.uniform(0.2, 2.0, size=nhod) 
+        theta_hod.update({'mean_occupation_centrals_assembias_param1': ab_0, 
+                          'mean_occupation_satellites_assembias_param1': ab_1, 
+                          'conc_gal_bias.satellites' : conc,
+                          'eta_vb.centrals' : eta_c,
+                          'eta_vb.satellites' : eta_s,
+                             })
+        return theta_hod
+    else:
+        print("%s not implemented"%m_hod)
         raise NotImplementedError 
     
         

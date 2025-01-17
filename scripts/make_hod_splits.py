@@ -34,7 +34,7 @@ parser.add_argument('--alpha', type=float, default=0.7, help='alpha, slope of sa
 parser.add_argument('--satfrac', type=float, default=0.2, help='satellite fraction')
 parser.add_argument('--nbar', type=float, default=0.0001, help='number density of galaxies')
 parser.add_argument('--abscatter', type=float, default=0.2, help='scatter of zheng_ab')
-parser.add_argument('--rewrite', type=int, default=0, help='rewrite files which already exist')
+parser.add_argument('--rewrite', default=False, action='store_true')
 #directory name
 parser.add_argument('--suffix', type=str, default="", help='suffix for parent folder with z and nbar')
 parser.add_argument('--suffix2', type=str, default="", help='suffix for subfolder with model name')
@@ -99,7 +99,7 @@ for i_lhc in range(args.id0, args.id1):
 
     #Setup HOD 
     #mcut, m1 = hodtools.setup_hod(halos, nbar=nbar, satfrac=args.satfrac, bs=bs, alpha_fid=args.alpha)
-    thetas_hod = hodtools.sample_HOD_simbig(m_hod, args.nhod, seed=i_lhc*9999+args.seed)
+    thetas_hod = hodtools.sample_HOD_simbig(m_hod, args.nhod, seed=i_lhc*9999+args.seed, ab_scatter=args.abscatter)
 
     #
     ps, ngals, gals, pmus, pells, hods = [], [], [], [], [], []
