@@ -155,7 +155,7 @@ def sample_HOD_simbig(m_hod, nhod, seed, ab_scatter=0.2, clip=1.):
     if nhod == 1: 
         _hod = _hod[0]
         theta_hod = {'logMmin': _hod[0], 'sigma_logM': _hod[1], 'logM0': _hod[2], 'logM1': _hod[3], 'alpha': _hod[4]}
-    theta_hod = {'logMmin': _hod[:, 0], 'sigma_logM': _hod[:, 1], 'logM0': _hod[:, 2], 'logM1': _hod[:, 3], 'alpha': _hod[:, 4]}
+    else: theta_hod = {'logMmin': _hod[:, 0], 'sigma_logM': _hod[:, 1], 'logM0': _hod[:, 2], 'logM1': _hod[:, 3], 'alpha': _hod[:, 4]}
 
     if m_hod == 'zheng07':
         return theta_hod 
