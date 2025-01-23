@@ -73,6 +73,7 @@ else:
     if args.dk == 1: save_path = cfg_path.replace('networks/hybrid/', f'samples/jointprior{cfg.splits}/') 
     else:
         save_path = cfg_path.replace('networks/hybrid/', f'samples/jointprior{cfg.splits}_dk{args.dk:n}/') 
+save_path += f'{cfg.hod_model}/'
 
 flow_cond = 'cp' if cosmo_cond else ''
 flow_cond += 'hodp' if hod_cond else '' 
@@ -385,8 +386,9 @@ if args.sampler == 'emcee':
     #samps_bias = np.array(samps_bias).reshape(nwalkers, -1)
     #bias0 = sweepdict_bias['scaler'].inverse_transform(samps_bias) 
     
-    counter0 = pt.bias_prior_sample(nwalkers, nbar=nbar)[:,-3:] if cfg.pktype == 'real' else pt_rsd.bias_prior_sample(nwalkers, nbar=nbar)[:,-7:]
-    bias0 = np.concatenate([bias0, counter0], axis=-1)
+    if nocounter: 
+        counter0 = pt.bias_prior_sample(nwalkers, nbar=nbar)[:,-3:] if cfg.pktype == 'real' else pt_rsd.bias_prior_sample(nwalkers, nbar=nbar)[:,-7:]
+        bias0 = np.concatenate([bias0, counter0], axis=-1)
     # if log_pshot: 
     #     if cfg.pktype == 'rsd': bias0[:, -3] = np.log10(bias0[:, -3])
     #     else: bias0[:, -2] = np.log10(bias0[:, -2])
@@ -406,6 +408,6 @@ if args.sampler == 'emcee':
     infdata = az.convert_to_inference_data(np.swapaxes(samples, 0, 1))
     print(az.summary(infdata))
     
-
-np.save(f"{save_path}LH{isim}hod{ihod}_flowpr_nocounter_hodp2", samples)
-np.save(f"{save_path}/LH{isim}hod{ihod}_prob_flowpr_nocounter_hodp2", probs)
+f_suffix = '_nocounter' if nocounter else ''
+np.save(f"{save_path}LH{isim}hod{ihod}_flowpr{f_suffix}", samples)
+np.save(f"{save_path}/LH{isim}hod{ihod}_prob_flowpr_{f_suffix}", probs)

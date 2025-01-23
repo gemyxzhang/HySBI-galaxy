@@ -53,6 +53,10 @@ if not os.path.isdir(cfg_path):
     print(f'Configuration folder does not exist at path {cfg_path}.\nCheck cfgfolder argument')
     sys.exit()
 
+# get sweepdict and data
+sweepdict = sbitools.setup_sweepdict(cfg_path)
+cfg = sweepdict['cfg']
+
 # if still running
 if args.subdata:
     save_path = cfg_path.replace('networks/snle/', 'samples/snle_sub/') + f'ens{nposterior}/{args.sampler}/'
@@ -60,14 +64,11 @@ else:
     if args.dk == 1: save_path = cfg_path.replace('networks/snle/', 'samples/snle/') + f'ens{nposterior}/{args.sampler}/'
     else:
         save_path = cfg_path.replace('networks/snle/', f'samples/snle_dk{args.dk}/') + f'ens{nposterior}/{args.sampler}/'
+save_path += f'{cfg.hod_model}/'
 #save_path = cfg_path.replace('networks/snle/', 'samples/snle/')
 os.makedirs(save_path, exist_ok=True)
 print("samples will be saved at : ", save_path, flush=True)
 
-
-# get sweepdict and data
-sweepdict = sbitools.setup_sweepdict(cfg_path)
-cfg = sweepdict['cfg']
 
 masks_ngal = np.load(cfg.path + f'mask_ngal{cfg.ngalmin:.1E}to{cfg.ngalmax:.1E}.npy')
 
@@ -85,14 +86,14 @@ if args.summary == 'pk':
     idx = (k > cfg.kmin) & (k < cfg.kmax)
     k, pk = k[idx], pk[idx]
     x = pk.reshape(1, -1) 
-elif args.summary == 'wavelets':
-    if args.subdata:
-        wv = loader_wv_splits.lh_features(cfg)
-    else:
-        wv = loader_wv.lh_features(cfg)
-    print("wv shape : ", wv.shape)
-    x = wv[isim, ihod].reshape(1, -1)
-    print("wv x shape : ", x.shape)
+# elif args.summary == 'wavelets':
+#     if args.subdata:
+#         wv = loader_wv_splits.lh_features(cfg)
+#     else:
+#         wv = loader_wv.lh_features(cfg)
+#     print("wv shape : ", wv.shape)
+#     x = wv[isim, ihod].reshape(1, -1)
+#     print("wv x shape : ", x.shape)
     
 else:
     print("Loader could not be determined. Exiting")

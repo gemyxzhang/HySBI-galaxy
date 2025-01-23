@@ -13,8 +13,9 @@ from scipy.interpolate import InterpolatedUnivariateSpline
 from scipy.stats import norm, uniform
 import argparse
 import emcee
-import pocomc as pc
+#import pocomc as pc
 import torch
+from atlassampler import Atlas
 
 # for diagnostics 
 import arviz as az 
@@ -49,21 +50,26 @@ if not os.path.isdir(cfg_path):
     print(f'Configuration folder does not exist at path {cfg_path}.\nCheck cfgfolder argument')
     sys.exit()
 
+# get sweepdict and data
+print("\nloading sweep")
+sweepdict = sbitools.setup_sweepdict(cfg_path)
+cfg = sweepdict['cfg']
+
 if args.subdata:
     save_path = cfg_path.replace('networks/hybrid/', 'samples/hybrid2_sub/') 
 else:
     if args.dk == 1: save_path = cfg_path.replace('networks/hybrid/', 'samples/hybrid2/') 
     else:
         save_path = cfg_path.replace('networks/hybrid/', f'samples/hybrid2_dk{args.dk:n}/') 
+save_path += f'{cfg.hod_model}/' 
 
 save_path += f'ens{nposterior}/{args.sampler}/'
 if args.varycov:
     save_path = save_path[:-1] + '_varycov/'
     
-# get sweepdict and data
-print("\nloading sweep")
-sweepdict = sbitools.setup_sweepdict(cfg_path)
-cfg = sweepdict['cfg']
+
+try: cfg.ell
+except: cfg.ell = 4 
 
 nbias = 7 if cfg.pktype == 'real' else 11 
 masks_ngal = np.load(cfg.path + f'mask_ngal{cfg.ngalmin:.1E}to{cfg.ngalmax:.1E}.npy')
@@ -188,7 +194,6 @@ lh_params = sbitools.quijote_params()[0]
 lh_params = np.repeat(lh_params, masks_ngal.sum(axis=1), axis=0)
 lhhod_params = np.hstack((lh_params, hod_params.reshape(-1, hod_params.shape[-1])))
 prior = sbitools.sbi_prior(lhhod_params, offset=0., round=False)
-
 ################################################
 
 # get sbi log probs 
@@ -311,6 +316,18 @@ def log_prob(theta, params_large, params_small):
     return lp
 
 
+def log_prob_grad(theta, params_large, params_small):
+    '''
+    gradient of log prob 
+    '''
+    theta = torch.from_numpy(theta.astype(np.float32)).to(device)
+    theta.requires_grad = True
+    lp = log_prob(theta, params_large, params_small)
+    lp.backward()
+
+    return theta.grad.detach().cpu().numpy()
+
+
 print("shape large, small, cond : ", pk_large_data.shape, pk_small_data.shape, pk_cond.shape)
 params_large = [pk_large_data, klarge, cov_inv]
 params_small = [pk_small_data, pk_cond]
@@ -326,6 +343,7 @@ if args.sampler == 'emcee':
     cp0 = np.stack([prior.sample() for i in range(nwalkers)])
     bias0 = pt.bias_prior_sample(nwalkers, nbar=nbar) if cfg.pktype == 'real' else pt_rsd.bias_prior_sample(nwalkers, nbar=nbar)
     theta0 = np.concatenate([cp0, bias0], axis=-1)
+    print(theta0)
     print("initial sample shape : ", theta0.shape)
     print(f"Log prob at initialization : ", log_prob(theta0, params_large, params_small))
 
@@ -341,6 +359,22 @@ if args.sampler == 'emcee':
     infdata = az.convert_to_inference_data(np.swapaxes(samples, 0, 1))
     print(az.summary(infdata))
     
+elif args.sampler == 'atlas':
+    ndim = 5+hod_params.shape[-1]+nbias
+
+    # Initialize 
+    cp0 = [prior.sample()]
+    bias0 = pt.bias_prior_sample(1, nbar=nbar) if cfg.pktype == 'real' else pt_rsd.bias_prior_sample(1, nbar=nbar)
+    theta0 = np.concatenate([cp0, bias0], axis=-1)
+
+    kernel = Atlas(ndim, log_prob, log_prob_grad, mass_matrix = np.eye(ndim)) 
+    
+    sampler = kernel.sample(theta0)
+
+    samples = sampler.samples 
+
+    infdata = az.convert_to_inference_data(np.swapaxes(samples, 0, 1))
+    print(az.summary(infdata))
 '''
 elif args.sampler == 'pocomc': 
     nwalkers, ndim = 1000, 5+5+7
@@ -365,5 +399,5 @@ elif args.sampler == 'pocomc':
     probs = log_prob(samples, params_large, params_small) 
 ''' 
 
-np.save(f"{save_path}LH{isim}hod{ihod}", samples)
-np.save(f"{save_path}/LH{isim}hod{ihod}_prob", probs)
+np.save(f"{save_path}LH{isim}hod{ihod}_wrongnarrpr", samples)
+np.save(f"{save_path}/LH{isim}hod{ihod}_prob_wrongnarrpr", probs)

@@ -50,6 +50,11 @@ ihod = args.ihod
 
 device = 'cuda' if torch.cuda.is_available() else 'cpu'  
 
+if 'zheng_velab' in args.biasprior_folder: hod_model = 'zheng07_velab'
+elif 'zheng07_ab' in args.biasprior_folder: hod_model = 'zheng07_ab'
+elif 'zheng07': hod_model = 'zheng07'
+else: Exception('HOD model not recognized in bias prior path')
+
 pt_obj = pt.pt(args.kmin, args.kmax) if args.pktype == 'real' else pt_rsd.pt(args.kmin, args.kmax)
 
 if isim not in pt_obj.valid_indices(): 
@@ -58,19 +63,19 @@ if isim not in pt_obj.valid_indices():
 
 flow_cond = 'cp' if cosmo_cond else ''
 flow_cond += 'hodp' if hod_cond else '' 
-save_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/samples/pt-flow/{args.pktype}/kmax{args.kmax}-kmin{args.kmin}/{args.sampler}/flowprior_"
+save_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/samples/pt-flow/{hod_model}/{args.pktype}/kmax{args.kmax}-kmin{args.kmin}/{args.sampler}/flowprior_"
 save_path += 'nocounter_' if 'nocounter' in args.biasprior_folder else ''
 save_path += f'{flow_cond}/'
 os.makedirs(save_path, exist_ok=True)
 print("samples will be saved at : ", save_path, flush=True)
 
-hodp_true = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/{isim:04d}/hodp.npy')[ihod]
-nbar = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/{isim:04d}/gals.npy')[ihod, 0]/1e9
-kq_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/0000/k.npy')
+hodp_true = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/{hod_model}/{isim:04d}/hodp.npy')[ihod]
+nbar = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/{hod_model}/{isim:04d}/gals.npy')[ihod, 0]/1e9
+kq_full = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/{hod_model}/0000/k.npy')
 if args.pktype == 'real':
-    pq_obs_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/' + f'{isim:04d}/power.npy')[ihod]
+    pq_obs_full = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/{hod_model}/' + f'{isim:04d}/power.npy')[ihod]
 else: 
-    pq_obs_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/' + f'{isim:04d}/power_ell.npy')[ihod]
+    pq_obs_full = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/{hod_model}/' + f'{isim:04d}/power_ell.npy')[ihod]
 nkmodes_full = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/nmodes_quijote.npy')
 k_quijote = kq_full[(kq_full<args.kmax)*(kq_full>args.kmin)]
 pq_obs = pq_obs_full[(kq_full<args.kmax)*(kq_full>args.kmin)].T 
@@ -99,9 +104,9 @@ print('hodp: ', hodp)
 ensemble_bias = sbitools.load_ensembleposterior(path_biasprior, n=nposterior)
 
 fname = f'biases_pk_{args.pktype}_partial'
-_, _, biases = loader('/n/home02/gemzhang/Storage/quijote/hod_arrays/hods_cm/FoF/zheng07/', 
+_, _, biases = loader(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/hods_cm/FoF/{hod_model}/', 
                 simtype='LHC', ngal_bounds=(2.5e5, 1e6), field_bias=True, 
-                filename=fname, suffix='_new', reload=True, save=False)
+                filename=fname, suffix='', reload=True, save=False)
 print('biases shape : ', biases.shape, flush=True)
 bias_trainmin = sbitools.standardize(np.min(biases[:, :dim_biasprior], axis=0), scaler=sweepdict_bias['scaler'], log_transform=False)[0]
 bias_trainmax = sbitools.standardize(np.max(biases[:, :dim_biasprior], axis=0), scaler=sweepdict_bias['scaler'], log_transform=False)[0]

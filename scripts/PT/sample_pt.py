@@ -20,6 +20,7 @@ from scipy.interpolate import InterpolatedUnivariateSpline
     
 parser = argparse.ArgumentParser(description='Process arguments for sampling pt results.')
 parser.add_argument('--sampler', default='emcee') 
+parser.add_argument('--hod_model', type=str, default='zheng07', help='HOD model to use')
 parser.add_argument('--isim', type=int, help='Simulation number to run')
 parser.add_argument('--ihod', type=int, default=0, help='HOD number to run')
 parser.add_argument('--nhid', type=int, default=1000, help='hidden dimension in emulator')
@@ -47,16 +48,16 @@ if isim not in pt_obj.valid_indices():
     print(f'There is no valid theory Pk terms for the input isim') 
     raise 
 
-save_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/samples/pt/{args.pktype}/kmax{args.kmax}-kmin{args.kmin}/{args.sampler}"
+save_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/samples/pt/{args.hod_model}/{args.pktype}/kmax{args.kmax}-kmin{args.kmin}/{args.sampler}"
 os.makedirs(save_path, exist_ok=True)
 print("samples will be saved at : ", save_path, flush=True)
 
-nbar = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/{isim:04d}/gals.npy')[ihod, 0]/1e9
-kq_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/0000/k.npy')
+nbar = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/{args.hod_model}/{isim:04d}/gals.npy')[ihod, 0]/1e9
+kq_full = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/{args.hod_model}/0000/k.npy')
 if args.pktype == 'real':
-    pq_obs_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/' + f'{isim:04d}/power.npy')[ihod]
+    pq_obs_full = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/{args.hod_model}/' + f'{isim:04d}/power.npy')[ihod]
 else: 
-    pq_obs_full = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/' + f'{isim:04d}/power_ell.npy')[ihod]
+    pq_obs_full = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/{args.hod_model}/' + f'{isim:04d}/power_ell.npy')[ihod]
 nkmodes_full = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/nmodes_quijote.npy')
 k_quijote = kq_full[(kq_full<args.kmax)*(kq_full>args.kmin)]
 pq_obs = pq_obs_full[(kq_full<args.kmax)*(kq_full>args.kmin)].T 
