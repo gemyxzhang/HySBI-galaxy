@@ -25,7 +25,7 @@ Create two virtual/conda environments:
    
    Save the array of the number of k modes corresponding to the power spectra as `nmodes.npy` in the parent directory of sims for training the flow prior. Make sure there is a `k.npy` array in the 0000 simulation directory. 
 
-   Make sure to double check the HOD parameters agree between the fullbox and subbox realizations agree, otherwise analysis scripts will throw an assert error. 
+   Make sure to double check that the HOD parameters agree between the fullbox and subbox realizations, otherwise analysis scripts will throw an assert error. 
 
 3. Fit for bias parameters at the field-level using HOD realizations 
 
