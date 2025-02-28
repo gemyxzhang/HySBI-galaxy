@@ -264,7 +264,9 @@ def loader(args, return_k=False):
 def folder_path(cfgd, verbose=True):
     cuts = cfgd['datacuts']
     run = cfgd['analysis']
-    analysis_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/networks/hybrid/{run['pktype']}/"
+    analysis_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/networks/hybrid/{run['hod_model']}/{run['pktype']}/"
+
+    if run['pktype'] == 'real': cuts.pop('ell', 'no ell key in real power spectra')
     
     #folder name is decided by data-cuts imposed
     folder = ''

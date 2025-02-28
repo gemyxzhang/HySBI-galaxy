@@ -134,6 +134,7 @@ def loader(args, return_k=False, dk=1):
     masks_ngal = get_ngal_masks(args)
     k, features, offset = lh_features(args, masks_ngal=masks_ngal, dk=dk)
     params = cosmolh_params()
+    if hasattr(args, 'inds_cp'): params = params[:, args.inds_cp]
     hodps = hod_params(args, masks_ngal) 
     nhodp = hodps.shape[-1]
     #hodps = sbitools.minmax(hodps.reshape(-1, nhodp), log_transform=False)[0]  # shape (#cosmo x #hod_percosmo, #hod params)
@@ -148,7 +149,7 @@ def loader(args, return_k=False, dk=1):
     #params = np.repeat(params, len(features[0]), axis=0)    # account for multiple samples for each param 
     #features = features.reshape([np.prod(features.shape[:-1]), features.shape[-1]])  # flatten all but last dimension 
     params = np.repeat(np.array(params), masks_ngal.sum(axis=1), axis=0)
-    params = np.concatenate([params, hodps], axis=-1)
+    if not hasattr(args, 'cp_only') or not args.cp_only: params = np.concatenate([params, hodps], axis=-1)
     
     if return_k:
         return k, features, params
@@ -160,8 +161,10 @@ def loader(args, return_k=False, dk=1):
 def folder_path(cfgd, verbose=True):
     cuts = cfgd['datacuts']
     run = cfgd['analysis']
-    analysis_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/networks/{run['alg']}/{run['pktype']}/"
+    analysis_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/networks/{run['alg']}/{run['hod_model']}/{run['pktype']}/"
     
+    if run['pktype'] == 'real': cuts.pop('ell', 'no ell key in real power spectra')
+
     #folder name is decided by data-cuts imposed
     folder = ''
     for key in sorted(cuts):
@@ -170,6 +173,9 @@ def folder_path(cfgd, verbose=True):
             if type(cuts[key]) == bool: folder = folder + f"{key}"
             else: folder = folder + f'{key}{cuts[key]}'
             folder += '-'
+
+    if 'inds_cp' in run: folder = folder[:-1] + f"-{len(run['inds_cp'])}cp/"
+    if 'cp_only' in run and run['cp_only']: folder = folder[:-1] + f"-cponly/"
     folder = folder[:-1] + f"{run['suffix']}/"
 
     return analysis_path + folder
