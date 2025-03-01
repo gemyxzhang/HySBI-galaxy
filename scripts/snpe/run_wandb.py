@@ -53,6 +53,8 @@ os.system(f'cp {config_data} {cfgd.model_path}')
 
 #############
 features, params = loader.loader(cfgd)
+print("Features shape: ", features.shape, flush=True)
+print("Params shape: ", params.shape, flush=True)
 
 #####
 #############

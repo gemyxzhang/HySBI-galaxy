@@ -50,10 +50,10 @@ def quijote_params():
     cosmonames = r'$\Omega_m$,$\Omega_b$,$h$,$n_s$,$\sigma_8$'.split(",")
     return params, cosmonames
 
-def hod_params(isim): 
+def hod_params(isim, hod_model='zheng07'): 
     keys = [r'$\log M_{\mathrm{min}}$', r'$\sigma_{\log M}$', r'$\log M_0$', r'$\log M_1$', r'$\alpha$', r'$A_{b0}$',
             r'$A_{b1}$',r'$\eta_{\mathrm{conc}}$', r'$\eta_{\text{cen}}$', r'$\eta_{\mathrm{sat}}$']
-    hodp = np.load('/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/' + f'{isim:04d}/hodp.npy') 
+    hodp = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/{hod_model}/' + f'{isim:04d}/hodp.npy') 
     
     return hodp, keys[:hodp.shape[-1]]
 

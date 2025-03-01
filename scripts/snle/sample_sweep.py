@@ -64,7 +64,7 @@ else:
     if args.dk == 1: save_path = cfg_path.replace('networks/snle/', 'samples/snle/') + f'ens{nposterior}/{args.sampler}/'
     else:
         save_path = cfg_path.replace('networks/snle/', f'samples/snle_dk{args.dk}/') + f'ens{nposterior}/{args.sampler}/'
-save_path += f'{cfg.hod_model}/'
+
 #save_path = cfg_path.replace('networks/snle/', 'samples/snle/')
 os.makedirs(save_path, exist_ok=True)
 print("samples will be saved at : ", save_path, flush=True)
