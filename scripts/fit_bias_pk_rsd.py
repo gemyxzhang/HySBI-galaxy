@@ -20,7 +20,7 @@ parser.add_argument('--simtype', type=str, default='LHC', choices=['LHC', 'fiduc
 parser.add_argument('--ninit', type=int, default=10, help='number of initial samples for each fitting')
 parser.add_argument('--method', type=str, default='BFGS', help='minimization method')
 parser.add_argument('--seed', type=int, default=0, help='random seed')
-parser.add_argument('--load_dir', type=str, default='/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-N0001-FoF-compensated/zheng07/', help='directory to load data from')
+parser.add_argument('--load_dir', type=str, default='/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/zheng07/', help='directory to load data from')
 parser.add_argument('--kmin', type=float, default=0.007, help='minimum k of pk to take for fitting')
 parser.add_argument('--kmax', type=float, default=0.2, help='maximum k of pk to take for fitting')
 parser.add_argument('--ell', type=int, default=4, help='up to which ell to fit')
@@ -38,10 +38,13 @@ def bias_prior_jax(b, nbar, partial):
     b1, b2, bG2, bGamma3, b4, cs0, cs2, cs4, Pshot, a0, a2 = device_put(b) 
     
     if not partial: 
-        lpr += jscipy.stats.uniform.logpdf(b1, 0, 6)
-        lpr += jscipy.stats.norm.logpdf(b2, loc=0., scale=2.)
-        lpr += jscipy.stats.norm.logpdf(bG2, loc=0., scale=2.)
-        lpr += jscipy.stats.norm.logpdf(bGamma3, loc=0., scale=2.)
+        lpr += jscipy.stats.uniform.logpdf(b1, 1, 6)
+        lpr += jscipy.stats.norm.logpdf(b2, loc=9., scale=9.)
+        lpr += jscipy.stats.norm.logpdf(bG2, loc=-2., scale=2.)
+        lpr += jscipy.stats.norm.logpdf(bGamma3, loc=-15., scale=15.)
+        # lpr += jscipy.stats.norm.logpdf(b2, loc=0., scale=2.)
+        # lpr += jscipy.stats.norm.logpdf(bG2, loc=0., scale=2.)
+        # lpr += jscipy.stats.norm.logpdf(bGamma3, loc=0., scale=2.)
 
     lpr += jscipy.stats.norm.logpdf(cs0, loc=0, scale=30)
     lpr += jscipy.stats.norm.logpdf(cs2, loc=30, scale=30)
@@ -80,11 +83,13 @@ def log_prob_like_minimize_jax(biases, cov_inv, k_obs, p_obs, k_theory, p_term, 
 def bias_prior_sample(n, b1_fid=None, nbar=None, partial=False):
     if not partial:
         if b1_fid is None: 
-            b1 = uniform(1, 4).rvs((n,1))
+            b1 = uniform(1, 5).rvs((n,1))
         else: b1 = b1_fid[:n]
         b2 = norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).rvs((n,1))
-        bG2 = norm(loc=-2./7.*(b1-1), scale=1.).rvs((n,1))
-        bGamma3 = norm(loc=23.*(b1-1.)/42., scale=1.).rvs((n,1))
+        bG2 = norm(loc=-2., scale=2.).rvs((n,1))
+        bGamma3 = norm(loc=-15., scale=15.).rvs((n,1))
+        # bG2 = norm(loc=-2./7.*(b1-1), scale=1.).rvs((n,1))
+        # bGamma3 = norm(loc=23.*(b1-1.)/42., scale=1.).rvs((n,1))
 
     if nbar is None: 
         Pshot = uniform(0, 3).rvs((n,1))
@@ -174,9 +179,7 @@ for isim in range(args.id0, args.id1):
             b_field = device_put(biases_field[ihod]) if args.partial else None
             
             if args.simtype == 'LHC': 
-                if args.ell == 0: cov = cov_rsd(pobs[0], None, None, nkmodes)
-                elif args.ell == 2: cov = cov_rsd(pobs[0], pobs[1], None, nkmodes)
-                else: cov = cov_rsd(pobs[0], pobs[1], pobs[2], nkmodes)
+                cov = cov_rsd(pobs, nkmodes)
                 cov_inv = device_put(np.linalg.inv(cov))
 
             # sample from prior 

@@ -72,44 +72,54 @@ def compute_pk_rsd(coeffs, k_arr, t, fz):
     return P0, P2, P4
 
 
-def bias_prior_sample(n, b1_fid=None, nbar=None, partial=False):
+def bias_prior_sample(n, b1_fid=None, nbar=None, partial=False, seed=0):
     '''
     Args:
     n : int, number of samples to draw
     b1_fid : float, fiducial value of b1; if None, draw from uniform(0, 4)
-    nbar : float, number density of galaxies; if None, draw from uniform(0, 20000)
+    nbar : float, number density of galaxies in Mpc^-3; if None, draw from uniform(0, 20000)
     partial : bool, if True, do not draw the bias parameters b1, b2, bG2, bGamma3 
 
     Returns:
     biases : np.array, shape (n, 7), samples of bias parameters
     '''
+    rng = np.random.default_rng(seed)
     if not partial:
         if b1_fid is None: 
-            b1 = uniform(0, 4).rvs((n,1))
+            b1 = uniform(0, 4).rvs((n,1), random_state=rng)
         else: b1 = b1_fid[:n]
         # b2 = norm(loc=0.412 - 2.143*b1 + 0.929*b1**2 + 0.008*b1**3 - 8./21.*(b1 - 1), scale=1.).rvs((n,1))
         # bG2 = norm(loc=-2./7.*(b1-1), scale=1.).rvs((n,1))
-        b2, bG2 = norm(loc=0, scale=1.).rvs((n,1)), norm(loc=0, scale=1.).rvs((n,1))
+        b2, bG2 = norm(loc=0, scale=1.).rvs((n,1), random_state=rng), norm(loc=0, scale=1.).rvs((n,1), random_state=rng)
         #bGamma3 = norm(loc=23.*(b1-1.)/42., scale=1.).rvs((n,1))
         # bG2 = norm(loc=-2, scale=2).rvs((n,1))
-        bGamma3 = norm(loc=-1, scale=4).rvs((n,1))
+        bGamma3 = norm(loc=-1, scale=4).rvs((n,1), random_state=rng)
 
         # very broad priors 
         #b2, bG2, bGamma3 = norm(loc=0, scale=4).rvs((n,1)), norm(loc=0, scale=4).rvs((n,1)), norm(loc=0, scale=16).rvs((n,1))
 
     if nbar is None: 
-        Pshot = uniform(0, 3).rvs((n,1))
-        a0 = norm(loc=0, scale=1).rvs((n,1))
-        a2 = norm(loc=0, scale=1).rvs((n,1))
+        Pshot = uniform(0, 3).rvs((n,1), random_state=rng)
+        a0 = norm(loc=0, scale=1).rvs((n,1), random_state=rng)
+        a2 = norm(loc=0, scale=1).rvs((n,1), random_state=rng)
     else: 
-        Pshot = norm(1/nbar/pshot_norm, 0.2/nbar/pshot_norm).rvs((n,1))
-        a0 = norm(loc=0, scale=1/nbar/pshot_norm).rvs((n,1))
-        a2 = norm(loc=0, scale=1/nbar/pshot_norm).rvs((n,1))
+        # Pshot = norm(1/nbar/pshot_norm, 0.2/nbar/pshot_norm).rvs((n,1), random_state=rng)
+        # a0 = norm(loc=0, scale=1/nbar/pshot_norm).rvs((n,1), random_state=rng)
+        # a2 = norm(loc=0, scale=1/nbar/pshot_norm).rvs((n,1), random_state=rng)
 
-    c0 = norm(loc=0, scale=30).rvs((n,1))
-    c2 = norm(loc=30, scale=30).rvs((n,1))
-    c4 = norm(loc=0, scale=30).rvs((n,1))
-    b4 = norm(loc=500, scale=500).rvs((n,1))
+        Pshot = norm(1/nbar/pshot_norm, 1/nbar/pshot_norm).rvs((n,1), random_state=rng)
+        a0 = norm(loc=0, scale=2.5/nbar/pshot_norm).rvs((n,1), random_state=rng)
+        a2 = norm(loc=0, scale=2/nbar/pshot_norm).rvs((n,1), random_state=rng)
+
+    # c0 = norm(loc=0, scale=30).rvs((n,1), random_state=rng)
+    # c2 = norm(loc=30, scale=30).rvs((n,1), random_state=rng)
+    # c4 = norm(loc=0, scale=30).rvs((n,1), random_state=rng)
+    # b4 = norm(loc=500, scale=500).rvs((n,1), random_state=rng)
+
+    c0 = norm(loc=0, scale=150).rvs((n,1), random_state=rng)
+    c2 = norm(loc=30, scale=150).rvs((n,1), random_state=rng)
+    c4 = norm(loc=0, scale=60).rvs((n,1), random_state=rng)
+    b4 = norm(loc=500, scale=500).rvs((n,1), random_state=rng)
 
     if partial: 
         return np.hstack((b4, c0, c2, c4, Pshot, a0, a2))
@@ -139,9 +149,14 @@ def bias_prior(b, nbar=None, partial=False):
         lpr += norm(loc=0, scale=16).logpdf(bGamma3)
         '''
 
-    lpr += norm(loc=0, scale=30).logpdf(c0)
-    lpr += norm(loc=30, scale=30).logpdf(c2)
-    lpr += norm(loc=0, scale=30).logpdf(c4)
+    # lpr += norm(loc=0, scale=30).logpdf(c0)
+    # lpr += norm(loc=30, scale=30).logpdf(c2)
+    # lpr += norm(loc=0, scale=30).logpdf(c4)
+    # lpr += norm(loc=500, scale=500).logpdf(b4)
+
+    lpr += norm(loc=0, scale=150).logpdf(c0)
+    lpr += norm(loc=30, scale=150).logpdf(c2)
+    lpr += norm(loc=0, scale=60).logpdf(c4)
     lpr += norm(loc=500, scale=500).logpdf(b4)
 
     if nbar is None: 
@@ -149,16 +164,22 @@ def bias_prior(b, nbar=None, partial=False):
         lpr += norm(loc=0, scale=1).logpdf(a0)
         lpr += norm(loc=0, scale=1).logpdf(a2)
     else: 
-        lpr += norm(1/nbar/pshot_norm, 0.2/nbar/pshot_norm).logpdf(Pshot)
-        lpr += norm(loc=0, scale=1/nbar/pshot_norm).logpdf(a0)
-        lpr += norm(loc=0, scale=1/nbar/pshot_norm).logpdf(a2)
+        # lpr += norm(1/nbar/pshot_norm, 0.2/nbar/pshot_norm).logpdf(Pshot)
+        # lpr += norm(loc=0, scale=1/nbar/pshot_norm).logpdf(a0)
+        # lpr += norm(loc=0, scale=1/nbar/pshot_norm).logpdf(a2)
+        lpr += norm(1/nbar/pshot_norm, 1/nbar/pshot_norm).logpdf(Pshot)
+        lpr += norm(loc=0, scale=2.5/nbar/pshot_norm).logpdf(a0)
+        lpr += norm(loc=0, scale=2/nbar/pshot_norm).logpdf(a2)
     
     return lpr
 
-def cov_rsd(p0, p2, p4, nkmodes): 
+def cov_rsd(p, nkmodes): 
+    if len(p) == 3: p0, p2, p4 = p
+    elif len(p) == 2: p0, p2 = p; p4 = 0
+    else: p0 = p[0]; p2 = 0; p4 = 0
+
     nkbins = len(p0)
-    if p4 is None: p4 = 0
-    if p2 is None: p2 = 0 
+
     cov00 = np.eye(nkbins)*(2*(p0**2 + 1/5*p2**2 + 1/9*p4**2)/nkmodes)[..., None, :]
     if type(p2) is not int:
         cov02 = np.eye(nkbins)*(2*(2*p0*p2 + 2/7*p2**2 + 4/7*p2*p4 + 100/693*p4**2)/nkmodes)[..., None, :]
@@ -229,7 +250,7 @@ def log_like(theta, k_obs, p_obs, cov_inv, fz, models, device='cuda'):
         terms.append(np.array([f(k_obs) for f in m_fn])) 
 
     p_pred = compute_pk_rsd(biasp, k_obs, terms, fz)
-    p_pred = np.concatenate([*p_pred], axis=-1)
+    p_pred = np.concatenate([*p_pred], axis=-1)[:, :len(p_obs)]
 
     pdiff = p_obs - p_pred
     lp = -1/2*np.diag(pdiff @ cov_inv @ pdiff.T)
@@ -332,7 +353,7 @@ class pt:
         nkmodes = nkmodes[(k_obs<self.kmax)*(k_obs>self.kmin)]
         k_obs = k_obs[(k_obs<self.kmax)*(k_obs>self.kmin)]
 
-        cov = sampler_kwargs.get('cov', cov_rsd(p_obs[0], p_obs[1], p_obs[2], nkmodes))
+        cov = sampler_kwargs.get('cov', cov_rsd(p_obs, nkmodes))
         cov_inv = np.linalg.inv(cov)
         
         if sampler == 'emcee': 
@@ -407,7 +428,7 @@ class pt:
         p_ell = compute_pk_rsd(b_estimate, self.k, p_term, fz)
         pk_theory = [InterpolatedUnivariateSpline(self.k, p)(k_obs) for p in p_ell]
         
-        return k_obs, cov_rsd(pk_theory[0], pk_theory[1], pk_theory[2], nkmodes)
+        return k_obs, cov_rsd(pk_theory, nkmodes)
       
             
             
