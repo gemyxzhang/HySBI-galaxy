@@ -73,7 +73,7 @@ if args.summary == 'pk':
         k, pk, _ = loader_pk_splits.lh_features(cfg)
     else:
         #k, pk, _ = loader_pk.lh_features(cfg, dk=args.dk)
-        k, pk, _ = loader_pk.loader(cfg, return_k=True)
+        k, pk, _, _ = loader_pk.loader(cfg, return_k=True)
     pk = pk[idxsim]
     #idx = (k > cfg.kmin) & (k < cfg.kmax)
     #k, pk = k[idx], pk[idx]
