@@ -147,8 +147,7 @@ def pkcond(args, masks_ngal, dk=1, verbose=True):
     large_args = {'kmax': args.ksplit, 'kmin': args.kmin, 'offset_amp': args.offset_amp}
     large_args = sbitools.Objectify(large_args)
     
-    # to standardize the loaded pk with standard scaler
-    pk, scaler = sbitools.standardize(pk, log_transform=args.logit_cond)
+    if args.pktype == 'rsd': pk = pk.swapaxes(-1, -2) 
     
     if args.standardize_cond:
         fname = f"scaler_cond.pkl"
@@ -162,7 +161,6 @@ def pkcond(args, masks_ngal, dk=1, verbose=True):
             with open(args.analysis_path + fname, "wb") as handle:
                 pickle.dump(scaler, handle)
           
-    if args.pktype == 'rsd': pk = pk.swapaxes(-1, -2) 
     return process_pk(large_args, k, pk, pktype=args.pktype, verbose=verbose)
 
 

@@ -152,9 +152,9 @@ def loader(args, return_k=False, dk=1):
     if not hasattr(args, 'cp_only') or not args.cp_only: params = np.concatenate([params, hodps], axis=-1)
     
     if return_k:
-        return k, features, params
+        return k, features, params, masks_ngal.sum(axis=1)
     else:
-        return features, params
+        return features, params, masks_ngal.sum(axis=1)
 
 
 

@@ -181,7 +181,8 @@ def standardize(data, secondary=None, log_transform=True, scaler=None):
     '''
     # scaler requires 2D array 
     shape = np.shape(data)
-    data = np.reshape(data, (-1, np.shape(data)[-1])) # flattening other dimensions 
+    if len(np.shape(data)) > 1: data = np.reshape(data, (np.shape(data)[0], -1)) # flattening other dimensions 
+    else: data = data.reshape(1, -1)
         
     if log_transform:
         data = np.log10(data)
@@ -256,6 +257,16 @@ def load_ensembleposterior(path, n=5):
         posteriors.append(load_posterior(model_path))
     
     return NeuralPosteriorEnsemble(posteriors=posteriors)
+
+def load_posteriors(path, n=5): 
+    sweepdict = setup_sweepdict(path)
+    posteriors = [] 
+    for j in range(n):
+        name = sweepdict['names'][j]
+        model_path = f"{path}/{sweepdict['sweepid']}/{name}/"
+        posteriors.append(load_posterior(model_path))
+    
+    return posteriors
 
 ###
 def sbi(trainx, trainy, prior, alg, savepath=None, model_embed=torch.nn.Identity(),
