@@ -14,19 +14,19 @@ from bias_hod import loader as loader_bias
 
 from scipy.interpolate import InterpolatedUnivariateSpline
 from scipy.stats import norm, uniform
+from scipy.special import logsumexp
 import argparse
 import emcee
 import pocomc as pc
 import torch
+from multiprocessing import Pool
 
 # for diagnostics 
 import arviz as az 
 
-set_seed(42)
 
 parser = argparse.ArgumentParser(description='Arguments for simulations to run')
-parser.add_argument('--isim', type=int, help='Simulation number to run')
-parser.add_argument('--ihod', type=int, default=0, help='hod number for simulation to run')
+parser.add_argument('--itest', type=int, help='Simulation number to run')
 parser.add_argument('--field', action='store_true', help='use field bias fits')
 parser.add_argument('--npos', type=int, default=10, help='number of posterior')
 parser.add_argument('--sampler', default='emcee') 
@@ -39,12 +39,15 @@ parser.add_argument('--no-subdata', dest='subdata', action='store_false')
 parser.add_argument('--varycov', default=False, action='store_true')
 parser.add_argument('--no-varycov', dest='varycov', action='store_false')
 parser.add_argument('--dk', type=int, default=1)
+parser.add_argument('--seed', type=int, default=42)
 args = parser.parse_args()
 
+print(args, flush=True)
+set_seed(args.seed)
 
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
 nposterior = args.npos
-ihod = args.ihod 
+
 
 
 nocounter = True if 'nocounter' in args.biasprior_folder else False
@@ -64,6 +67,9 @@ print("\nloading sweep")
 sweepdict = sbitools.setup_sweepdict(cfg_path)
 cfg = sweepdict['cfg']
 
+try: cfg.hod_model
+except: cfg.hod_model = 'zheng07'
+
 try: cfg.ell
 except: cfg.ell = 4 
 
@@ -73,7 +79,11 @@ else:
     if args.dk == 1: save_path = cfg_path.replace('networks/hybrid/', f'samples/jointprior{cfg.splits}/') 
     else:
         save_path = cfg_path.replace('networks/hybrid/', f'samples/jointprior{cfg.splits}_dk{args.dk:n}/') 
-save_path += f'{cfg.hod_model}/'
+
+inds_test = np.load(f'/n/home02/gemzhang/repos/HySBI-galaxy/analysis/sorted_inds_test-N2000-f0.25-S0.npy')
+isim = inds_test[args.itest]
+mask = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/{cfg.hod_model}/mask_ngal2.5E+05to1.0E+06.npy')
+ihod = np.argwhere(mask[isim] == True).flatten()[0]
 
 flow_cond = 'cp' if cosmo_cond else ''
 flow_cond += 'hodp' if hod_cond else '' 
@@ -82,19 +92,20 @@ if args.varycov:
     save_path = save_path[:-1] + '_varycov/'
 
 nbias = 7 if cfg.pktype == 'real' else 11 
+dim_biasprior = 4 if 'nocounter' in args.biasprior_folder else nbias 
 masks_ngal = np.load(cfg.path + f'mask_ngal{cfg.ngalmin:.1E}to{cfg.ngalmax:.1E}.npy')
 
 # load PT object
 pt_obj = pt.pt(cfg.kmin, 0.2) if cfg.pktype == 'real' else pt_rsd.pt(cfg.kmin, 0.2)
 
 ## set isim 
-if args.testsims:
-    testidx = np.load(f'/n/home02/gemzhang/repos/HySBI-galaxy/analysis/test-N2000-f{1-cfg.train_fraction}-S{cfg.seed}.npy')
-    pt_inds = pt_obj.valid_indices()  # indices where PT terms from CLASS are not nan 
-    testidx = list(set(testidx).intersection(set(pt_inds)))
-    isim = testidx[args.isim]
-else:
-    isim = args.isim
+# if args.testsims:
+#     testidx = np.load(f'/n/home02/gemzhang/repos/HySBI-galaxy/analysis/test-N2000-f{1-cfg.train_fraction}-S{cfg.seed}.npy')
+#     pt_inds = pt_obj.valid_indices()  # indices where PT terms from CLASS are not nan 
+#     testidx = list(set(testidx).intersection(set(pt_inds)))
+#     isim = testidx[args.isim]
+# else:
+#     isim = args.isim
 
 if not masks_ngal[isim, ihod]: sys.exit(f"Simulation {isim} hod {ihod} not in ngal range.")
 else: idxsim = sum(masks_ngal.flat[:isim*len(masks_ngal[0])+ihod])
@@ -166,7 +177,7 @@ klarge, pk_large_data, nkmodes_large = k[idx], pk[idx].T, nkmodes[idx]
 #loader_pk.lh_features(dotdict({'kmin':  cfg.kmin, 'kmax': cfg.ksplit, 'offset_amp': None}))
 
 print("shape of large scale data after kcut: ", pk_large_data.shape)
-cov = np.diag(2*pk_large_data**2/nkmodes_large) if cfg.pktype == 'real' else pt_rsd.cov_rsd(pk_large_data[0], pk_large_data[1], pk_large_data[2], nkmodes_large)
+cov = np.diag(2*pk_large_data**2/nkmodes_large) if cfg.pktype == 'real' else pt_rsd.cov_rsd(pk_large_data, nkmodes_large)
 cov_inv = np.linalg.inv(cov)
 if cfg.pktype == 'rsd': pk_large_data = pk_large_data.flatten()
 
@@ -225,8 +236,9 @@ lh_params = np.repeat(lh_params, masks_ngal.sum(axis=1), axis=0)
 lhhod_params = np.hstack((lh_params, hod_params.reshape(-1, hod_params.shape[-1])))
 prior = sbitools.sbi_prior(lhhod_params, offset=0., round=False)
 
-# prior_bias = sbitools.sbi_prior(sbitools.standardize(biases_sim, scaler=sweepdict_bias['scaler'], log_transform=False)[0],
-#                                 offset=0., round=False)
+
+prior_bias = sbitools.sbi_prior(sbitools.standardize(biases_sim[:, :dim_biasprior], scaler=sweepdict_bias['scaler'], log_transform=False)[0],
+                                offset=0., round=False)
 
 ################################################
 
@@ -295,10 +307,10 @@ def log_prior(theta):
     '''
     cphodp, biasp = theta[:, :-nbias], theta[:, -nbias:]
     lpr = prior.log_prob(torch.from_numpy(cphodp.astype(np.float32))).detach().numpy()   # make sure cp, hodp are in the range of training set 
-
+    #print('lpr prior: ', lpr)
     if nocounter:
         lpr += pt.bias_prior(biasp.T, nbar=nbar, partial=True) if cfg.pktype == 'real' else pt_rsd.bias_prior(biasp.T, nbar=nbar, partial=True)   # prior on stochastic terms from PT 
-        biasp = biasp[:, :-3] if cfg.pktype == 'real' else biasp[:, :-7]    # discard the stochastic terms from bias list 
+        biasp = biasp[:, :4]    # discard the stochastic terms from bias list 
     #lpr += pt.bias_prior(biasp.T, nbar=nbar) if cfg.pktype == 'real' else pt_rsd.bias_prior(biasp.T, nbar=nbar)
 
     biasp,_ = sbitools.standardize(biasp, scaler=sweepdict_bias['scaler'], log_transform=False) 
@@ -309,14 +321,13 @@ def log_prior(theta):
     if cosmo_cond and hod_cond: cphodp = torch.from_numpy(cphodp.astype(np.float32))
     elif cosmo_cond: cphodp = torch.from_numpy(cphodp[:, :5].astype(np.float32))
     elif hod_cond: cphodp = torch.from_numpy(cphodp[:, 5:].astype(np.float32))
-    #logweights = np.log(1/nposterior)
-    #lks = np.stack([logweights + p.potential_fn.likelihood_estimator.log_prob(biasp, cphodp).detach() for p in posteriors_bias], axis=0)
-    #lk = torch.logsumexp(torch.from_numpy(lks), dim=0).detach().numpy()  # add over posteriors 
-    #print("biasp shape : ", biasp.shape, cphodp.shape)
-    #print(ensemble_bias.log_prob(biasp[0], cphodp[0], norm_posterior=False).detach().numpy().shape)
-    lk = np.array([ensemble_bias.log_prob(biasp[i], cphodp[i], norm_posterior=False).detach().numpy() for i in range(len(biasp))]).flatten()
+    weights = 1/nposterior
+    logweights = np.log(weights)
+    lks = np.stack([logweights + p.potential_fn.posterior_estimator.log_prob(biasp, cphodp).detach() for p in posteriors_bias], axis=0)
+    lk = logsumexp(lks, axis=0)  # add over posteriors 
+    #lk = np.array([ensemble_bias.log_prob(biasp[i], cphodp[i], norm_posterior=False).detach().numpy() for i in range(len(biasp))]).flatten()
     lpr += lk
-
+    #print('lpr bias prior: ', lk)
     # lpr += prior_bias.log_prob(biasp).detach().numpy()
     
     return lpr 
@@ -350,8 +361,10 @@ def log_prob(theta, params_large, params_small):
     '''
 
     lk = log_like(theta, params_large, params_small)
+    #print('lk: ', lk)
     # priors
     lpr = log_prior(theta)
+    #print('lpr: ', lpr)
     # total log prob
     lp = lk + lpr  #lk_large + lk_small + lpr
     return lp
@@ -365,18 +378,20 @@ params_small = [pk_small_data, pk_cond]
 # Run it for emcee
 if args.sampler == 'emcee': 
     ndim = 5+hod_params.shape[-1]+nbias
-    nsteps, nwalkers = 20000, 2*ndim
+    nsteps, nwalkers = 80000, 2*ndim
     burn_in, thin = nsteps//5, 10
     
     # Initialize 
-    cp0 = lhhod_params[idxsim]*np.random.normal(1, 0.05, size=(nwalkers, lhhod_params.shape[-1]))
+    cp0 = np.clip(lhhod_params[idxsim]*np.random.default_rng(args.seed).normal(1, 0.05, size=(2*nwalkers, lhhod_params.shape[-1])), lhhod_params.min(0), lhhod_params.max(0))
     #cp0 = np.stack([prior.sample() for i in range(nwalkers)])
     # bias0 = (biases_sim[idxsim]*np.random.normal(1, 0.05, size=(nwalkers, nbias)))
-    if hod_cond and cosmo_cond: cond = cp0
-    elif hod_cond and not cosmo_cond: cond = cp0[:, 5:]
-    else: cond = cp0[:, :5]
-    samps_bias = [ensemble_bias.sample((1,), torch.from_numpy(cond[i:i+1]).float())[0].detach().numpy() for i in range(nwalkers)]
-    samps_bias = np.array(samps_bias).reshape(nwalkers, -1)
+    cp_true = lhhod_params[idxsim]
+    if hod_cond and cosmo_cond: cond = cp_true.reshape(1, -1)
+    elif hod_cond and not cosmo_cond: cond = cp_true[5:].reshape(1, -1)
+    else: cond = cp_true[:5].reshape(1, -1)
+    samps_bias = ensemble_bias.sample((2*nwalkers,), torch.from_numpy(cond).float()).detach().numpy()
+
+    #samps_bias = np.array(samps_bias).reshape(nwalkers, -1)
     bias0 = sweepdict_bias['scaler'].inverse_transform(samps_bias) 
 
     #bias0 = pt.bias_prior_sample(nwalkers, nbar=nbar) if cfg.pktype == 'real' else pt_rsd.bias_prior_sample(nwalkers, nbar=nbar)
@@ -385,20 +400,28 @@ if args.sampler == 'emcee':
     #samps_bias = [ensemble_bias.sample((1,), torch.from_numpy(cp0[i:i+1]).float())[0].detach().numpy() for i in range(nwalkers)]
     #samps_bias = np.array(samps_bias).reshape(nwalkers, -1)
     #bias0 = sweepdict_bias['scaler'].inverse_transform(samps_bias) 
-    
+    counter0 = pt.bias_prior_sample(2*nwalkers, nbar=nbar, seed=args.seed)[:,-3:] if cfg.pktype == 'real' else pt_rsd.bias_prior_sample(2*nwalkers, nbar=nbar, seed=args.seed)[:,-7:]
     if nocounter: 
-        counter0 = pt.bias_prior_sample(nwalkers, nbar=nbar)[:,-3:] if cfg.pktype == 'real' else pt_rsd.bias_prior_sample(nwalkers, nbar=nbar)[:,-7:]
         bias0 = np.concatenate([bias0, counter0], axis=-1)
+    else:
+        bias0 = np.concatenate([bias0[:, :4], counter0], axis=-1)
     # if log_pshot: 
     #     if cfg.pktype == 'rsd': bias0[:, -3] = np.log10(bias0[:, -3])
     #     else: bias0[:, -2] = np.log10(bias0[:, -2])
+
     theta0 = np.concatenate([cp0, bias0], axis=-1)
+
+    prob_temp = log_prob(theta0, params_large, params_small)
+    theta0 =  theta0[~np.isinf(prob_temp)][:nwalkers]
+
     print("initial sample shape : ", theta0.shape)
+    print("initial sample : ", theta0)
     print(f"Log prob at initialization : ", log_prob(theta0, params_large, params_small), flush=True)
     
     # sample 
     print('emcee it', flush=True)
-    sampler = emcee.EnsembleSampler(nwalkers, ndim, log_prob, vectorize=True, args=(params_large, params_small))
+    pool = Pool() 
+    sampler = emcee.EnsembleSampler(nwalkers, ndim, log_prob, vectorize=True, args=(params_large, params_small), pool=pool)
     start = time.time()
     sampler.run_mcmc(theta0, nsteps + burn_in, progress=True)
     print("Time taken : ", time.time()-start)
@@ -409,5 +432,5 @@ if args.sampler == 'emcee':
     print(az.summary(infdata))
     
 f_suffix = '_nocounter' if nocounter else ''
-np.save(f"{save_path}LH{isim}hod{ihod}_flowpr{f_suffix}", samples)
-np.save(f"{save_path}/LH{isim}hod{ihod}_prob_flowpr_{f_suffix}", probs)
+np.save(f"{save_path}LH{isim}hod{ihod}{f_suffix}", samples)
+np.save(f"{save_path}/LH{isim}hod{ihod}_prob{f_suffix}", probs)

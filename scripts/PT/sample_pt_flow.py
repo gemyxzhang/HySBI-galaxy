@@ -6,6 +6,7 @@ import arviz as az
 from sbi.utils.posterior_ensemble import NeuralPosteriorEnsemble
 
 from scipy.stats import norm, uniform
+from scipy.special import logsumexp
 
 sys.path.append('/n/home02/gemzhang/repos/HySBI-galaxy/src/sbi/')
 import sbitools
@@ -16,14 +17,13 @@ from utils import BoltzNet, HMC
 #from pt import * 
 import pt, pt_rsd 
 
-#import pocomc as pc
 import emcee 
 from scipy.interpolate import InterpolatedUnivariateSpline
     
 parser = argparse.ArgumentParser(description='Process arguments for sampling pt results with flow prior.')
 parser.add_argument('--sampler', default='emcee') 
-parser.add_argument('--isim', type=int, help='Simulation number to run')
-parser.add_argument('--ihod', type=int, default=0, help='HOD number to run')
+parser.add_argument('--itest', type=int, help='Simulation number to run')
+parser.add_argument('--ell', type=int, default=4, help='ell value for multipole')
 parser.add_argument('--nhid', type=int, default=1000, help='hidden dimension in emulator')
 parser.add_argument('--kmin', type=float, default=0.007, help='k lowerbound')
 parser.add_argument('--kmax', type=float, default=0.2, help='k upperbound')
@@ -45,15 +45,19 @@ cosmo_cond = True if 'cp' in args.biasprior_folder else False
 nbias = 7 if args.pktype == 'real' else 11 
 dim_biasprior = 4 if 'nocounter' in args.biasprior_folder else nbias 
 
-isim = args.isim
-ihod = args.ihod 
-
 device = 'cuda' if torch.cuda.is_available() else 'cpu'  
 
 if 'zheng_velab' in args.biasprior_folder: hod_model = 'zheng07_velab'
 elif 'zheng07_ab' in args.biasprior_folder: hod_model = 'zheng07_ab'
 elif 'zheng07': hod_model = 'zheng07'
 else: Exception('HOD model not recognized in bias prior path')
+
+inds_test = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/sorted_inds_test-N2000-f0.25-S0.npy')
+isim = inds_test[args.itest]
+mask = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/{hod_model}/mask_ngal2.5E+05to1.0E+06.npy')
+ihod = np.argwhere(mask[isim] == True).flatten()[0]
+
+print('isim, ihod : ', isim, ihod, flush=True)
 
 pt_obj = pt.pt(args.kmin, args.kmax) if args.pktype == 'real' else pt_rsd.pt(args.kmin, args.kmax)
 
@@ -63,7 +67,7 @@ if isim not in pt_obj.valid_indices():
 
 flow_cond = 'cp' if cosmo_cond else ''
 flow_cond += 'hodp' if hod_cond else '' 
-save_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/samples/pt-flow/{hod_model}/{args.pktype}/kmax{args.kmax}-kmin{args.kmin}/{args.sampler}/flowprior_"
+save_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/samples/pt-flow/{hod_model}/{args.pktype}/ell{args.ell}-kmax{args.kmax}-kmin{args.kmin}/{args.sampler}/flowprior_"
 save_path += 'nocounter_' if 'nocounter' in args.biasprior_folder else ''
 save_path += f'{flow_cond}/'
 os.makedirs(save_path, exist_ok=True)
@@ -90,7 +94,7 @@ cosmo_params, cosmonames = sbitools.quijote_params()
 cp_min, cp_max = cosmo_params.min(0), cosmo_params.max(0)
 cp_true = cosmo_params[isim]
 
-cov = np.diag(2*pq_obs**2/nkmodes) if args.pktype == 'real' else pt_rsd.cov_rsd(pq_obs[0], pq_obs[1], pq_obs[2], nkmodes)
+cov = np.diag(2*pq_obs**2/nkmodes) if args.pktype == 'real' else pt_rsd.cov_rsd(pq_obs, nkmodes)
 cov_inv = np.linalg.inv(cov)
 
 nposterior = 10
@@ -102,6 +106,7 @@ print('scaler min, scale for bias prior hod params : ', scaler_bias_hodp.min_, s
 if hodp is not None: hodp = scaler_bias_hodp.transform(hodp.reshape(1, -1)).flatten()
 print('hodp: ', hodp)
 ensemble_bias = sbitools.load_ensembleposterior(path_biasprior, n=nposterior)
+posteriors_bias = sbitools.load_posteriors(path_biasprior, n=nposterior)
 
 fname = f'biases_pk_{args.pktype}_partial'
 _, _, biases = loader(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/hods_cm/FoF/{hod_model}/', 
@@ -137,7 +142,11 @@ def log_prior(theta, prior, hodprior=None, hodp=None, nbar=None):
     if cosmo_cond and hod_cond: cphodp = torch.from_numpy(np.concatenate([cp, hodp], axis=-1).astype(np.float32))
     elif cosmo_cond: cphodp = torch.from_numpy(cp.astype(np.float32))
     elif hod_cond: cphodp = torch.from_numpy(hodp.astype(np.float32))
-    lk = np.array([ensemble_bias.log_prob(biasp[i], cphodp[i], norm_posterior=False).detach().numpy() for i in range(len(biasp))]).flatten()
+    #lk = np.array([ensemble_bias.log_prob(biasp[i], cphodp[i], norm_posterior=False).detach().numpy() for i in range(len(biasp))]).flatten()
+    weights = 1/nposterior
+    logweights = np.log(weights)
+    lks = np.stack([logweights + p.potential_fn.posterior_estimator.log_prob(biasp, cphodp).detach() for p in posteriors_bias], axis=0)
+    lk = logsumexp(lks, axis=0)  # add over posteriors
     lpr += lk
 
     # lpr += prior_bias.log_prob(biasp).detach().numpy()
@@ -170,7 +179,12 @@ def log_prior_truecp(theta, hodprior, hodp=None, nbar=None):
     if cosmo_cond and hod_cond: cphodp = torch.from_numpy(np.concatenate([cp, hodp], axis=-1).astype(np.float32))
     elif cosmo_cond: cphodp = torch.from_numpy(cp.astype(np.float32))
     elif hod_cond: cphodp = torch.from_numpy(hodp.astype(np.float32))
-    lk = np.array([ensemble_bias.log_prob(biasp[i], cphodp[i], norm_posterior=False).detach().numpy() for i in range(len(biasp))]).flatten()
+    #lk = np.array([ensemble_bias.log_prob(biasp[i], cphodp[i], norm_posterior=False).detach().numpy() for i in range(len(biasp))]).flatten()
+    weights = 1/nposterior
+    logweights = np.log(weights)
+    lks = np.stack([logweights + p.potential_fn.posterior_estimator.log_prob(biasp, cphodp).detach() for p in posteriors_bias], axis=0)
+    lk = logsumexp(lks, axis=0)  # add over posteriors
+    
     lpr += lk
 
     # lpr += prior_bias.log_prob(biasp).detach().numpy()

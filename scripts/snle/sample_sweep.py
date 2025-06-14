@@ -8,10 +8,10 @@ import sbitools
 import loader_pk #, loader_pk_splits, loader_wv, loader_wv_splits
 
 import emcee
-import pocomc as pc
 import torch
 
 parser = argparse.ArgumentParser(description='Arguments for simulations to run')
+parser.add_argument('--seed', type=int, default=0)
 parser.add_argument('--sampler', default='emcee') 
 parser.add_argument('--npos', type=int, help='Number of likelihoods to combine')
 parser.add_argument('--isim', type=int, help='Simulation number to run')
@@ -28,25 +28,9 @@ args = parser.parse_args()
 print(args)
 
 nposterior = args.npos
-n_perlh = 10 
 ihod = args.ihod
 
-if args.sampler == 'emcee': 
-    nsteps, nwalkers, ndim = 10000, 20, 10
-    burn_in, thin = nsteps//10, 10
-elif args.sampler == 'pocomc': 
-    nwalkers, ndim = 5000, 10
-
-## Parse arguments
-if args.testsims:
-    #testidx = np.load('/mnt/ceph/users/cmodi/HySBI/test-train-splits/test-N2000-f0.15-S0.npy')
-    testidx = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/test-N2000-f0.25-S0.npy')
-    isim = testidx[args.isim]
-else:
-    isim = args.isim
-
 # Setup paths
-print(f"Sample for LH {isim} hod {ihod}", flush=True)
 base_path = "/n/home02/gemzhang/repos/HySBI-galaxy/networks/snle/"
 cfg_path = f"{base_path}/{args.cfgfolder}/"
 if not os.path.isdir(cfg_path):
@@ -56,6 +40,17 @@ if not os.path.isdir(cfg_path):
 # get sweepdict and data
 sweepdict = sbitools.setup_sweepdict(cfg_path)
 cfg = sweepdict['cfg']
+
+## Parse arguments
+if args.testsims:
+    inds_test = np.load(f'/n/home02/gemzhang/repos/HySBI-galaxy/analysis/sorted_inds_test-N2000-f0.25-S0.npy')
+    isim = inds_test[args.isim]
+    mask = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/{cfg.hod_model}/mask_ngal2.5E+05to1.0E+06.npy')
+    ihod = np.argwhere(mask[isim] == True).flatten()[0]
+else:
+    isim = args.isim
+    
+print(f"Sample for LH {isim} hod {ihod}", flush=True)
 
 # if still running
 if args.subdata:
@@ -82,9 +77,10 @@ if args.summary == 'pk':
     else:
         #k, pk, _ = loader_pk.lh_features(cfg, dk=args.dk)
         k, pk, _, _ = loader_pk.loader(cfg, return_k=True)
-    pk = pk[isim, ihod]
-    idx = (k > cfg.kmin) & (k < cfg.kmax)
-    k, pk = k[idx], pk[idx]
+    pk = pk[idxsim]
+    # pk = pk[isim, ihod]
+    # idx = (k > cfg.kmin) & (k < cfg.kmax)
+    # k, pk = k[idx], pk[idx]
     x = pk.reshape(1, -1) 
 # elif args.summary == 'wavelets':
 #     if args.subdata:
@@ -104,16 +100,11 @@ if sweepdict['scaler'] is not None:
 print("Data shape : ", x.shape)
 
 # get log prob
-hod_params = loader_pk.hod_params()
-lh_params = sbitools.quijote_params()[0]
-lh_params = np.repeat(lh_params, len(hod_params[0]), axis=0)
-nhod = hod_params.shape[-1]
-hod_params = hod_params.reshape((-1, nhod)) 
-hod_params = sbitools.minmax(hod_params.reshape((-1, nhod)), log_transform=False)[0]
-params = np.hstack((lh_params, hod_params))
-
-#hod_params = hod_params.reshape((-1, nhod)) 
-params = np.hstack((lh_params, hod_params))
+hod_params = loader_pk.hod_params(cfg, masks_ngal)
+hod_params = sbitools.minmax(hod_params.reshape((-1, hod_params.shape[-1])), log_transform=False)[0]
+params = sbitools.quijote_params()[0]
+params = np.repeat(params, masks_ngal.sum(axis=1), axis=0)
+if not hasattr(cfg, 'cp_only') or not cfg.cp_only: params = np.hstack((params, hod_params))
 
 prior = sbitools.sbi_prior(params, offset=0., round=False)
 sweepid = sweepdict['sweepid']    
@@ -150,10 +141,17 @@ def log_like(theta, x):
     
     return lp 
 
+if args.sampler == 'emcee': 
+    nsteps, nwalkers, ndim = 40000, 24, len(params[0])
+    burn_in, thin = nsteps//10, 10
+elif args.sampler == 'pocomc': 
+    nwalkers, ndim = 5000, 10
 
 # Initialize and sample
-np.random.seed(42)
-theta0 = np.stack([prior.sample() for i in range(nwalkers)])
+np.random.seed(args.seed)
+hod0 = np.clip(params[idxsim]*np.random.default_rng(args.seed).normal(1, 0.02, size=(nwalkers, params.shape[-1])), params.min(0)*1.01, params.max(0)*0.99)[:, 5:]
+theta0 = np.stack([np.concatenate((prior.sample()[:5],hod0[i]))  for i in range(nwalkers)])
+#theta0 = np.clip(params[idxsim]*np.random.default_rng(args.seed).normal(1, 0.1, size=(nwalkers, params.shape[-1])), params.min(0), params.max(0))
 print("theta0 shape : ",  theta0.shape, flush=True)
 print(f"Log prob at initialization : ", log_prob(theta0[0:4], x), flush=True)
 
@@ -167,20 +165,7 @@ if args.sampler == 'emcee':
     print("Time taken : ", time.time()-start, flush=True)
     samples = sampler.get_chain(flat=False, discard=burn_in, thin=thin)
     
-elif args.sampler == 'pocomc': 
-    sampler = pc.Sampler(nwalkers,
-                         ndim,
-                         log_likelihood=log_like,
-                         log_prior=log_prior,
-                         bounds=np.array([params.min(0), params.max(0)]).T,
-                         log_likelihood_args=[x]
-                        )
-    start = time.time()
-    sampler.run(theta0)
-    print("Time taken : ", time.time()-start, flush=True)
     
-    samples = sampler.results['samples']
-    
-np.save(f"{save_path}/LH{isim}hod{ihod}", samples)
+np.save(f"{save_path}/LH{isim}hod{ihod}_prinit", samples)
     
     

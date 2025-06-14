@@ -14,19 +14,18 @@ from utils import BoltzNet, HMC
 #from pt import * 
 import pt, pt_rsd 
 
-#import pocomc as pc
 import emcee 
 from scipy.interpolate import InterpolatedUnivariateSpline
     
 parser = argparse.ArgumentParser(description='Process arguments for sampling pt results.')
 parser.add_argument('--sampler', default='emcee') 
 parser.add_argument('--hod_model', type=str, default='zheng07', help='HOD model to use')
-parser.add_argument('--isim', type=int, help='Simulation number to run')
-parser.add_argument('--ihod', type=int, default=0, help='HOD number to run')
+parser.add_argument('--itest', type=int, help='Simulation number to run')
 parser.add_argument('--nhid', type=int, default=1000, help='hidden dimension in emulator')
 parser.add_argument('--kmin', type=float, default=0.007, help='k lowerbound')
 parser.add_argument('--kmax', type=float, default=0.2, help='k upperbound')
 parser.add_argument('--pktype', type=str, default='real', choices=['real', 'rsd'], help='Pk type to use')
+parser.add_argument('--ell', type=int, default=4, help='ell value for multipole')
 args = parser.parse_args()
     
 if args.sampler not in ['emcee']:
@@ -37,8 +36,12 @@ sbitools.set_seed(0)
 
 nbias = 7 if args.pktype == 'real' else 11 
 
-isim = args.isim
-ihod = args.ihod 
+inds_test = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/sorted_inds_test-N2000-f0.25-S0.npy')
+isim = inds_test[args.itest]
+mask = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/{args.hod_model}/mask_ngal2.5E+05to1.0E+06.npy')
+ihod = np.argwhere(mask[isim] == True).flatten()[0]
+
+print('isim, ihod : ', isim, ihod, flush=True)
 
 device = 'cuda' if torch.cuda.is_available() else 'cpu'  
 
@@ -48,7 +51,7 @@ if isim not in pt_obj.valid_indices():
     print(f'There is no valid theory Pk terms for the input isim') 
     raise 
 
-save_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/samples/pt/{args.hod_model}/{args.pktype}/kmax{args.kmax}-kmin{args.kmin}/{args.sampler}"
+save_path = f"/n/home02/gemzhang/repos/HySBI-galaxy/samples/pt/{args.hod_model}/{args.pktype}/ell{args.ell}-kmax{args.kmax}-kmin{args.kmin}/{args.sampler}"
 os.makedirs(save_path, exist_ok=True)
 print("samples will be saved at : ", save_path, flush=True)
 
@@ -62,6 +65,8 @@ nkmodes_full = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/nmodes_qu
 k_quijote = kq_full[(kq_full<args.kmax)*(kq_full>args.kmin)]
 pq_obs = pq_obs_full[(kq_full<args.kmax)*(kq_full>args.kmin)].T 
 nkmodes = nkmodes_full[(kq_full<args.kmax)*(kq_full>args.kmin)]
+
+if args.pktype == 'rsd': pq_obs = pq_obs[:args.ell//2+1]
 
 path_models = f'/n/home02/gemzhang/repos/HySBI-galaxy/networks/emulators/{args.pktype}/bs40_nhid{args.nhid}/k001to255/'
 k_emulator = np.load(path_models + 'k_emulators.npy')
@@ -80,7 +85,7 @@ cp_min, cp_max = cosmo_params.min(0), cosmo_params.max(0)
 #     cov = cov[(k_cov > args.kmin) & (k_cov < args.kmax)]
 #     np.save(ptcov_path, cov)
 
-cov = np.diag(2*pq_obs**2/nkmodes) if args.pktype == 'real' else pt_rsd.cov_rsd(pq_obs[0], pq_obs[1], pq_obs[2], nkmodes)
+cov = np.diag(2*pq_obs**2/nkmodes) if args.pktype == 'real' else pt_rsd.cov_rsd(pq_obs, nkmodes)
 cov_inv = np.linalg.inv(cov)
 '''
 samples_bias = pt_obj.estimate_bias(isim, {'p_obs': pq_obs_full, 'k_obs': kq_full, 'nkmodes': nkmodes_full}, 
@@ -131,24 +136,5 @@ if args.sampler == 'emcee':
     infdata = az.convert_to_inference_data(np.swapaxes(samples, 0, 1))
     print(az.summary(infdata))
 
-# elif args.sampler == 'pocomc': 
-#     nwalkers = 1000
-#     theta0_pc = np.hstack((np.stack([prior.sample() for i in range(nwalkers)]), bias_prior_sample(nwalkers, nbar=nbar)))
-
-#     sampler_pc = pc.Sampler(nwalkers,
-#                          7+5,
-#                          log_likelihood=log_like,
-#                          log_prior=log_prior,
-#                          bounds=np.array([np.concatenate((m.lower_bounds*0.99, 7*[None])), 
-#                                           np.concatenate((m.upper_bounds*1.01, 7*[None]))], dtype=float).T,
-#                          log_likelihood_args=[pt_obj.k,k_quijote,pq_obs,cov,models,nbar,device],
-#                          log_prior_args=[prior,nbar],
-#                         )
-
-#     start = time.time()
-#     sampler_pc.run(theta0_pc)
-#     print("Time taken : ", time.time()-start)
     
-#     samples = sampler_pc.results['samples']
-    
-np.save(f"{save_path}/LH{isim}hod{ihod}_broad", samples)
+np.save(f"{save_path}/LH{isim}hod{ihod}", samples)

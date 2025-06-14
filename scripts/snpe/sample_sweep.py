@@ -27,19 +27,10 @@ print(args)
 
 nposterior = args.npos
 nsamples = 5000
-ihod = args.ihod 
-
-## Parse arguments
-if args.testsims:
-    #testidx = np.load('/mnt/ceph/users/cmodi/HySBI/test-train-splits/test-N2000-f0.15-S0.npy')
-    testidx = np.load('/n/home02/gemzhang/repos/HySBI-galaxy/analysis/test-N20000-f0.25-S0.npy')
-    isim = testidx[args.isim]
-else:
-    isim = args.isim
+ihod = args.ihod
 
 
 # Setup paths
-print(f"Sample for sim {isim} LH {args.ihod}", flush=True)
 base_path = "/n/home02/gemzhang/repos/HySBI-galaxy/networks/snpe/"
 cfg_path = f"{base_path}/{args.cfgfolder}/"
 if not os.path.isdir(cfg_path):
@@ -53,7 +44,6 @@ else:
     if args.dk == 1: save_path = cfg_path.replace('networks/snpe/', 'samples/snpe/') + f'ens{nposterior}/'
     else:
         save_path = cfg_path.replace('networks/snpe/', f'samples/snpe_dk{args.dk}/') + f'ens{nposterior}/'
-#save_path = cfg_path.replace('networks/snle/', 'samples/snle/')
 os.makedirs(save_path, exist_ok=True)
 print("samples will be saved at : ", save_path, flush=True)
 
@@ -62,6 +52,15 @@ print("samples will be saved at : ", save_path, flush=True)
 sweepdict = sbitools.setup_sweepdict(cfg_path)
 cfg = sweepdict['cfg']
 
+## Parse arguments
+if args.testsims:
+    inds_test = np.load(f'/n/home02/gemzhang/repos/HySBI-galaxy/analysis/sorted_inds_test-N2000-f0.25-S0.npy')
+    isim = inds_test[args.isim]
+    mask = np.load(f'/n/home02/gemzhang/Storage/quijote/hod_arrays/z05-FoF-compensated-simbighod/{cfg.hod_model}/mask_ngal2.5E+05to1.0E+06.npy')
+    ihod = np.argwhere(mask[isim] == True).flatten()[0]
+else:
+    isim = args.isim
+print(f"Sample for sim {isim} LH {args.ihod}", flush=True)
 masks_ngal = np.load(cfg.path + f'mask_ngal{cfg.ngalmin:.1E}to{cfg.ngalmax:.1E}.npy')
 
 if not masks_ngal[isim, ihod]: sys.exit(f"Simulation {isim} hod {ihod} not in ngal range.")
@@ -106,16 +105,7 @@ for j in range(nposterior):
 
 posterior = NeuralPosteriorEnsemble(posteriors=posteriors)
 
-if isim != -1:
-    samples = posterior.sample((nsamples,), x=torch.from_numpy(pk.astype('float32')), show_progress_bars=False).detach().numpy()
-    chain = np.expand_dims(samples, 1)
-    np.save(f"{save_path}/LH{isim}sim{ihod}", chain)
-
-else:
-    for i, isim in enumerate(testidx):
-        if i%50 == 0:
-            print(f"Iteration {i} of {len(testidx)}")
-        samples = posterior.sample((nsamples,), x=torch.from_numpy(pk.astype('float32'))).detach().numpy()
-        chain = np.expand_dims(samples, 1)
-        np.save(f"{save_path}/LH{isim}hod{ihod}", chain)
+samples = posterior.sample((nsamples,), x=torch.from_numpy(pk.astype('float32')), show_progress_bars=False).detach().numpy()
+chain = np.expand_dims(samples, 1)
+np.save(f"{save_path}/LH{isim}hod{ihod}", chain)
         
